@@ -24,9 +24,12 @@ def configure(ctx):
     ctx.load('pebble_sdk')
 
 
-# Development builds: `WATER_DEV=1 pebble build` adds simulated history so
-# the history screen always has data (see src/c/dev_data.h). A plain
-# `pebble build` never includes it. Never publish a WATER_DEV build.
+# Development builds: `WATER_DEV=1 pebble build` defines
+#   WATER_DEV       dev-only logging (src/c/dev_log.h), draw timing and the
+#                   "DEV" marker on the main screen
+#   WATER_DEV_DATA  simulated history so the history screens always have data
+#                   (src/c/dev_data.h)
+# A plain `pebble build` includes none of it. Never publish a WATER_DEV build.
 DEV_BUILD = os.environ.get('WATER_DEV') == '1'
 
 
@@ -45,7 +48,7 @@ def build(ctx):
         ctx.env = ctx.all_envs[platform]
         ctx.set_group(ctx.env.PLATFORM_NAME)
         if DEV_BUILD:
-            ctx.env.append_value('DEFINES', 'WATER_DEV_DATA')
+            ctx.env.append_value('DEFINES', ['WATER_DEV', 'WATER_DEV_DATA'])
         app_elf = '{}/pebble-app.elf'.format(ctx.env.BUILD_DIR)
         ctx.pbl_build(source=ctx.path.ant_glob('src/c/**/*.c'), target=app_elf, bin_type='app')
 

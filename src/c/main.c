@@ -4,6 +4,7 @@
 #include "water_style.h"
 #include "history_window.h"
 #include "list_window.h"
+#include "dev_log.h"
 
 // --- Look and feel -----------------------------------------------------------
 #define EMPTY_COLOR GColorBlack       // 0 glasses
@@ -93,7 +94,7 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
                      GRect(0, num_y, bounds.size.w, num_size.h + 8),
                      GTextOverflowModeFill, GTextAlignmentCenter, NULL);
 
-#ifdef WATER_DEV_DATA
+#ifdef WATER_DEV
   // Make development builds impossible to mistake for a release build.
   graphics_draw_text(ctx, "DEV", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                      GRect(0, PBL_IF_ROUND_ELSE(14, 4), bounds.size.w, 18),
@@ -129,7 +130,7 @@ static void prv_wave_stop(void) {
 
 // Called by the system each time the backlight turns on or fully off.
 static void prv_backlight_changed(bool on) {
-  APP_LOG(APP_LOG_LEVEL_DEBUG, "Backlight %s", on ? "on" : "off");
+  DEV_LOG(APP_LOG_LEVEL_DEBUG, "Backlight %s", on ? "on" : "off");
   if (on) {
     prv_wave_start();
   } else {
@@ -266,21 +267,27 @@ static void prv_window_unload(Window *window) {
   layer_destroy(s_canvas);
 }
 
+#ifdef WATER_DEV
+// Dev builds only: log the last 14 stored days at launch. Left out of normal
+// builds entirely, which also skips the storage reads it needs.
 static void prv_log_history(void) {
   uint16_t n = storage_history_len();
-  APP_LOG(APP_LOG_LEVEL_INFO, "History: %d day(s)", n);
+  DEV_LOG(APP_LOG_LEVEL_INFO, "History: %d day(s)", n);
   for (uint16_t i = 0; i < n && i < 14; i++) {
     DayRecord rec;
     if (storage_get(i, &rec)) {
-      APP_LOG(APP_LOG_LEVEL_INFO, "  %lu: %u glasses (goal %u)",
+      DEV_LOG(APP_LOG_LEVEL_INFO, "  %lu: %u glasses (goal %u)",
               (unsigned long)rec.date, rec.count, rec.goal);
     }
   }
 }
+#endif
 
 static void prv_init(void) {
   storage_init();
+#ifdef WATER_DEV
   prv_log_history();
+#endif
 
   s_number_font = fonts_get_system_font(NUMBER_FONT);
 

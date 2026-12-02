@@ -1,4 +1,5 @@
 #include "storage.h"
+#include "dev_log.h"
 
 // Everything lives in the watch's on-device persistent storage. Nothing is
 // synced to the phone or the cloud.
@@ -83,7 +84,7 @@ static void prv_start_new_day(uint32_t date) {
   };
   prv_write_record(s_meta.head, &s_today);
   prv_write_meta();
-  APP_LOG(APP_LOG_LEVEL_INFO, "New day %lu (slot %d, %d days stored)",
+  DEV_LOG(APP_LOG_LEVEL_INFO, "New day %lu (slot %d, %d days stored)",
           (unsigned long)date, s_meta.head, s_meta.len);
 }
 

@@ -1,5 +1,6 @@
 #include "list_window.h"
 #include "water_style.h"
+#include "dev_log.h"
 
 #define ROW_HEIGHT PBL_IF_ROUND_ELSE(48, 44)
 #define TEXT_INSET 10        // gap between the screen edge and the text
@@ -45,7 +46,7 @@ static GFont s_value_font;
 // Shared by every row, so the sine maths is done once per frame.
 static int8_t s_wave[WAVE_TABLE_H];
 
-#ifdef WATER_DEV_DATA
+#ifdef WATER_DEV
 // Dev builds log how long the rows take to draw, to check the wave's cost on
 // a real watch with `pebble logs`.
 static uint32_t s_prof_ms, s_prof_frames;
@@ -86,9 +87,9 @@ static void prv_wave_frame(void *ctx) {
     prv_wave_compute(lw->wave_phase);
     layer_mark_dirty(menu_layer_get_layer(lw->menu));
   }
-#ifdef WATER_DEV_DATA
+#ifdef WATER_DEV
   if (++s_prof_frames == 20) {
-    APP_LOG(APP_LOG_LEVEL_DEBUG, "List rows: %lu ms per frame (avg of 20)",
+    DEV_LOG(APP_LOG_LEVEL_DEBUG, "List rows: %lu ms per frame (avg of 20)",
             (unsigned long)(s_prof_ms / s_prof_frames));
     s_prof_ms = s_prof_frames = 0;
   }
@@ -157,7 +158,7 @@ static int16_t prv_cell_height(MenuLayer *menu, MenuIndex *index, void *ctx) {
 static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *index, void *data) {
   ListWindow *lw = data;
   if (index->row >= lw->num_rows) return;
-#ifdef WATER_DEV_DATA
+#ifdef WATER_DEV
   uint32_t prof_start = prv_now_ms();
 #endif
   const ListRow *row = &lw->rows[index->row];
@@ -220,7 +221,7 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *inde
                        GRect(inset, (b.size.h - 26) / 2 - 1, text_w, 30),
                        GTextOverflowModeFill, GTextAlignmentRight, NULL);
   }
-#ifdef WATER_DEV_DATA
+#ifdef WATER_DEV
   s_prof_ms += prv_now_ms() - prof_start;
 #endif
 }
