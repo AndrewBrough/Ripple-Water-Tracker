@@ -5,6 +5,8 @@
 #include "history_window.h"
 #include "list_window.h"
 #include "dev_log.h"
+#include "settings.h"
+#include "settings_window.h"
 
 // --- Look and feel -----------------------------------------------------------
 #define EMPTY_COLOR GColorBlack       // 0 glasses
@@ -143,14 +145,11 @@ static void prv_backlight_changed(bool on) {
 // Every input (tap, hold, swipe, pan-and-hold, buttons) ends up here, so they
 // all behave identically: same day rollover, save, redraw and buzz.
 
-static void prv_adjust(int delta) {
-  storage_check_rollover();  // in case the app was left open past midnight
-  uint16_t before = storage_today()->count;
-  storage_add(delta);
-  if (storage_today()->count == before) return;  // e.g. -1 at zero: no buzz
-
-  prv_update_text();
-  prv_wave_start();
+// Buzz for a change, following the Vibration setting. `repeat` is true for the
+// 2nd, 3rd, ... step of a hold.
+static void prv_buzz(int delta, bool repeat) {
+  VibrationMode mode = settings_vibration();
+  if (mode == VibrationOff || (mode == VibrationOnlyFirst && repeat)) return;
   if (delta > 0) {
     static const uint32_t tick[] = { 40 };
     vibes_enqueue_custom_pattern((VibePattern){ .durations = tick, .num_segments = 1 });
@@ -159,14 +158,22 @@ static void prv_adjust(int delta) {
   }
 }
 
-static void prv_add_one(void) { prv_adjust(+1); }
-static void prv_remove_one(void) { prv_adjust(-1); }
+static void prv_adjust(int delta, bool repeat) {
+  storage_check_rollover();  // in case the app was left open past midnight
+  uint16_t before = storage_today()->count;
+  storage_add(delta);
+  if (storage_today()->count == before) return;  // e.g. -1 at zero: no buzz
+
+  prv_update_text();
+  prv_wave_start();
+  prv_buzz(delta, repeat);
+}
 
 // --- Touch (Round 2 / Time 2 touchscreen) ------------------------------------
 // Raw touch events go to the gesture recogniser in gesture.c, which calls back
 // into prv_adjust() and asks for timers through these callbacks.
 
-static void prv_gesture_apply(int delta, void *ctx) { prv_adjust(delta); }
+static void prv_gesture_apply(int delta, void *ctx) { prv_adjust(delta, gesture_is_repeat()); }
 
 static bool prv_gesture_can_apply(int delta, void *ctx) {
   return delta > 0 || storage_today()->count > 0;
@@ -203,6 +210,10 @@ static void prv_touch_handler(const TouchEvent *event, void *ctx) {
     list_window_handle_touch(event);
     return;
   }
+  if (settings_window_is_top()) {
+    settings_window_handle_touch(event);
+    return;
+  }
   if (window_stack_get_top_window() != s_window) return;
 
   switch (event->type) {
@@ -222,10 +233,12 @@ static void prv_touch_handler(const TouchEvent *event, void *ctx) {
 // SELECT or UP: +1   DOWN or long-press SELECT: -1   long-press UP: history
 // BACK: exit
 
-static void prv_up_click(ClickRecognizerRef r, void *ctx) { prv_add_one(); }
-static void prv_down_click(ClickRecognizerRef r, void *ctx) { prv_remove_one(); }
-static void prv_select_click(ClickRecognizerRef r, void *ctx) { prv_add_one(); }
-static void prv_select_long(ClickRecognizerRef r, void *ctx) { prv_remove_one(); }
+static void prv_up_click(ClickRecognizerRef r, void *ctx) { prv_adjust(+1, false); }
+static void prv_down_click(ClickRecognizerRef r, void *ctx) {
+  prv_adjust(-1, click_recognizer_is_repeating(r));  // DOWN repeats while held
+}
+static void prv_select_click(ClickRecognizerRef r, void *ctx) { prv_adjust(+1, false); }
+static void prv_select_long(ClickRecognizerRef r, void *ctx) { prv_adjust(-1, false); }
 static void prv_up_long(ClickRecognizerRef r, void *ctx) { history_window_push(); }
 
 static void prv_click_config(void *ctx) {
@@ -283,6 +296,7 @@ static void prv_log_history(void) {
 
 static void prv_init(void) {
   storage_init();
+  settings_init();
 #ifdef WATER_DEV
   prv_log_history();
 #endif

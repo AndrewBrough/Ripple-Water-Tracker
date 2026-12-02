@@ -48,3 +48,7 @@ void gesture_touch(GestureTouchType type, int x, int y);
 void gesture_timer_fired(void);
 // Abandon any gesture in progress (e.g. when the window disappears).
 void gesture_reset(void);
+// Only meaningful inside the `apply` callback: true when this is a repeat
+// step of a hold (the 2nd, 3rd, ...), false for a tap, a swipe, or the first
+// step of a hold. Lets the app buzz only on the first step.
+bool gesture_is_repeat(void);

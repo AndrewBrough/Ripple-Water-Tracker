@@ -9,7 +9,8 @@
 //            glasses per day that month.
 //
 // Daily opens from the main screen (swipe left / hold UP). Monthly sits to
-// its right (swipe left / SELECT from daily). Swipe right or BACK goes back.
+// its right (swipe left / SELECT from daily), and Settings to the right of
+// monthly (settings_window.c). Swipe right or BACK goes back.
 
 void history_window_push(void);
 void history_window_push_monthly(void);

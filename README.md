@@ -13,7 +13,7 @@ A water counter built for the Pebble Round 2 (`gabbro` platform). It also builds
   - From 41 glasses on, Oxford blue keeps rising over Duke blue. Black is only used for the empty screen at the start.
   - All of these are exact Pebble palette colours, so nothing is dithered. The colour map is `s_layer_colors` in `src/c/water_style.c`, which both screens share.
   - The water's surface is an animated, uniform sine wave that drifts sideways at 20 frames per second. It flattens out as a layer nears full, so 10, 20, … are completely full. The wave only moves while the backlight is on, so it follows the watch's backlight timeout setting. It pauses when the light goes off and resumes when it comes back on. The `WAVE_*` settings in `src/c/main.c` control it.
-- Touch gestures (adding gives a short buzz, removing a longer one; the count never goes below 0):
+- Touch gestures (adding gives a short buzz, removing a longer one, depending on the Vibration setting; the count never goes below 0):
 
   | Gesture | Action |
   |---|---|
@@ -48,7 +48,17 @@ There are two history screens side by side, to the right of the main screen:
 - Scroll by dragging up and down, or with UP/DOWN. Swipe right or press BACK to go back one screen.
 - On the round screen the selected row stays in the middle. Text on each row is kept inside the circle; rows too close to the rim to fit both the label and the value show no text until you scroll them nearer.
 
-Both screens are built on one shared list component, `src/c/list_window.c`, which draws the rows and handles scrolling and swipes. Change it once and both screens change. `src/c/history_window.c` only builds each screen's rows; `src/c/history.c` (with its own tests) works out the day list and monthly averages.
+Both history screens are built on one shared list component, `src/c/list_window.c`, which draws the rows and handles scrolling and swipes. Change it once and both screens change. `src/c/history_window.c` only builds each screen's rows; `src/c/history.c` (with its own tests) works out the day list and monthly averages.
+
+## Settings screen
+
+Swipe left on the monthly screen (or press SELECT there) to open Settings: a centred "Settings" title over a list of options, white text on black, with each option's name on the left and its current value on the right in picton blue. Tap an option, or press SELECT, to step through its values; each change gives a short buzz to confirm it, except switching Vibration to Off. Swipe right or press BACK to go back. Settings are saved on the watch.
+
+| Option | Values | Default |
+|---|---|---|
+| Vibration | **Every Change**: buzz on every +1/−1, including each step of a hold<br>**Only First**: buzz on taps and swipes, but only on the first step of a hold<br>**Off**: never buzz | Every Change |
+
+Holding DOWN to remove counts as a hold too. The screen is `src/c/settings_window.c`; to add an option, add a row to its `ROWS` table. The saved values live in `src/c/settings.c` (persist key 10). The gesture code tells the app whether a change is the first step of a hold or a repeat (`gesture_is_repeat` in `src/c/gesture.h`).
 
 ## Data stored per day
 

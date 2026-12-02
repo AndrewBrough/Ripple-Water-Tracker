@@ -3,6 +3,7 @@
 #include "list_window.h"
 #include "storage.h"
 #include "dev_data.h"
+#include "settings_window.h"
 
 #define MAX_MONTHS 13  // a year of days can touch 13 calendar months
 
@@ -126,7 +127,7 @@ void history_window_push_monthly(void) {
   }
 
   list_window_push(rows, num_months, (ListWindowActions){
-    .next = NULL,
+    .next = settings_window_push,
     .closed = prv_days_release,
   });
 }

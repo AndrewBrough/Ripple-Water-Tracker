@@ -15,7 +15,10 @@ static int s_sideways;       // last sideways swipe reported: -1, +1, or 0 for n
 #define HOLD GESTURE_HOLD_MS
 #define R GESTURE_REPEAT_MS  // tests hold for any repeat interval above 60ms
 
+static int s_firsts, s_repeats;  // applies reported as first step / repeat step
+
 static void fake_apply(int delta, void *ctx) {
+  if (gesture_is_repeat()) s_repeats++; else s_firsts++;
   s_count += delta;
   if (s_count < 0) s_count = 0;
 }
@@ -28,6 +31,7 @@ static void reset(int count) {
   s_count = count;
   s_timer_ms = -1;
   s_sideways = 0;
+  s_firsts = s_repeats = 0;
   gesture_init(&(GestureCallbacks){
     .apply = fake_apply,
     .can_apply = fake_can_apply,
@@ -141,6 +145,17 @@ int main(void) {
 
   reset(5); down(130, 200); drag(130, 200, 120); wait(HOLD + R); up(130, 120); wait(2000);
   EXPECT("lifting off stops pan and hold", s_count, 7);
+
+  // First step vs repeat (used to buzz only on the first step)
+  reset(5); down(130, 130); up(130, 130); down(130, 130); up(130, 130);
+  EXPECT("taps are never repeats", s_repeats, 0);
+  reset(20); down(130, 130); wait(HOLD + 3 * R); up(130, 130);
+  EXPECT("tap and hold: one first step", s_firsts, 1);
+  EXPECT("tap and hold: the rest are repeats", s_repeats, 3);
+  reset(5); down(130, 200); drag(130, 200, 120); wait(HOLD + 2 * R); up(130, 120);
+  EXPECT("pan and hold: one first step", s_firsts, 1);
+  EXPECT("pan and hold: the rest are repeats", s_repeats, 2);
+  EXPECT("not a repeat outside apply", gesture_is_repeat(), 0);
 
   printf("\n%s (%d failure%s)\n", s_failures ? "FAILED" : "ALL PASSED", s_failures,
          s_failures == 1 ? "" : "s");

@@ -12,6 +12,7 @@ static GestureCallbacks s_cb;
 static State s_state = StateIdle;
 static int s_start_x, s_start_y;
 static int s_delta;  // what a hold in the current state repeats: +1 or -1
+static bool s_repeat;  // true while applying the 2nd, 3rd, ... step of a hold
 
 static int prv_abs(int v) { return v < 0 ? -v : v; }
 
@@ -88,10 +89,17 @@ void gesture_timer_fired(void) {
   if (s_state != StatePress && s_state != StateDrag && s_state != StateRepeating) {
     return;
   }
+  bool repeat = s_state == StateRepeating;  // false for the first step of a hold
   s_state = StateRepeating;
   if (!prv_can_apply(s_delta)) return;  // e.g. already at zero: stop
+  s_repeat = repeat;
   prv_apply(s_delta);
+  s_repeat = false;
   if (prv_can_apply(s_delta)) {
     prv_start_timer(GESTURE_REPEAT_MS);
   }
+}
+
+bool gesture_is_repeat(void) {
+  return s_repeat;
 }
