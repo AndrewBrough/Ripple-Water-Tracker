@@ -1,5 +1,6 @@
 #include <pebble.h>
 #include "storage.h"
+#include "gesture.h"
 
 // --- Look and feel -----------------------------------------------------------
 #define EMPTY_COLOR GColorBlack       // 0 glasses
@@ -32,20 +33,15 @@ static const GColor8 s_layer_colors[] = {
 // The wave only moves while the backlight is on, so it follows the user's
 // backlight timeout setting and pauses (saving battery) when the light goes off.
 
-// --- Gesture tuning ----------------------------------------------------------
-#define HOLD_MS 500           // Hold this long to subtract a glass (fires while still held).
-#define REPEAT_MS 200         // Keep holding: subtract another glass this often.
-#define MOVE_CANCEL_PX 30     // Dragging further than this cancels the tap/hold.
+// Touch gesture timings live in gesture.h; the buttons reuse them.
 
 static Window *s_window;
 static Layer *s_canvas;
 static GFont s_number_font;
 static char s_number_buf[8];
 
-// Touch state
-static AppTimer *s_hold_timer;
-static bool s_touch_cancelled;
-static GPoint s_touch_start;
+// Timer driving tap-and-hold / pan-and-hold repeats (see gesture.c)
+static AppTimer *s_gesture_timer;
 
 // Wave animation state
 static int32_t s_wave_phase;
@@ -148,77 +144,65 @@ static void prv_backlight_changed(bool on) {
 }
 
 // --- Actions -----------------------------------------------------------------
+// Every input (tap, hold, swipe, pan-and-hold, buttons) ends up here, so they
+// all behave identically: same day rollover, save, redraw and buzz.
 
-static void prv_change(int delta) {
+static void prv_adjust(int delta) {
   storage_check_rollover();  // in case the app was left open past midnight
+  uint16_t before = storage_today()->count;
   storage_add(delta);
+  if (storage_today()->count == before) return;  // e.g. -1 at zero: no buzz
+
   prv_update_text();
   prv_wave_start();
-}
-
-static void prv_increment(void) {
-  prv_change(+1);
-  static const uint32_t tick[] = { 40 };
-  vibes_enqueue_custom_pattern((VibePattern){ .durations = tick, .num_segments = 1 });
-}
-
-static void prv_decrement(void) {
-  prv_change(-1);
-  vibes_short_pulse();
-}
-
-// --- Touch (Round 2 touchscreen) ---------------------------------------------
-
-static bool s_holding;  // true once a hold has started subtracting
-
-static void prv_hold_timer_fired(void *ctx) {
-  s_hold_timer = NULL;
-  if (s_touch_cancelled && !s_holding) return;
-
-  s_holding = true;
-  s_touch_cancelled = true;  // the lift-off that follows must not also add one
-  if (storage_today()->count == 0) return;  // nothing left to drain
-  prv_decrement();
-  // Keep draining while the finger stays down; lift-off cancels this timer.
-  if (storage_today()->count > 0) {
-    s_hold_timer = app_timer_register(REPEAT_MS, prv_hold_timer_fired, NULL);
+  if (delta > 0) {
+    static const uint32_t tick[] = { 40 };
+    vibes_enqueue_custom_pattern((VibePattern){ .durations = tick, .num_segments = 1 });
+  } else {
+    vibes_short_pulse();
   }
 }
 
-static void prv_cancel_hold_timer(void) {
-  if (s_hold_timer) {
-    app_timer_cancel(s_hold_timer);
-    s_hold_timer = NULL;
+static void prv_add_one(void) { prv_adjust(+1); }
+static void prv_remove_one(void) { prv_adjust(-1); }
+
+// --- Touch (Round 2 / Time 2 touchscreen) ------------------------------------
+// Raw touch events go to the gesture recogniser in gesture.c, which calls back
+// into prv_adjust() and asks for timers through these callbacks.
+
+static void prv_gesture_apply(int delta, void *ctx) { prv_adjust(delta); }
+
+static bool prv_gesture_can_apply(int delta, void *ctx) {
+  return delta > 0 || storage_today()->count > 0;
+}
+
+static void prv_gesture_timer_cb(void *ctx) {
+  s_gesture_timer = NULL;
+  gesture_timer_fired();
+}
+
+static void prv_gesture_cancel_timer(void *ctx) {
+  if (s_gesture_timer) {
+    app_timer_cancel(s_gesture_timer);
+    s_gesture_timer = NULL;
   }
+}
+
+static void prv_gesture_start_timer(uint32_t ms, void *ctx) {
+  prv_gesture_cancel_timer(ctx);
+  s_gesture_timer = app_timer_register(ms, prv_gesture_timer_cb, NULL);
 }
 
 static void prv_touch_handler(const TouchEvent *event, void *ctx) {
   switch (event->type) {
     case TouchEvent_Touchdown:
-      s_touch_start = GPoint(event->x, event->y);
-      s_touch_cancelled = false;
-      s_holding = false;
-      prv_cancel_hold_timer();
-      s_hold_timer = app_timer_register(HOLD_MS, prv_hold_timer_fired, NULL);
+      gesture_touch(GestureTouchDown, event->x, event->y);
       break;
-
-    case TouchEvent_PositionUpdate: {
-      int dx = event->x - s_touch_start.x;
-      int dy = event->y - s_touch_start.y;
-      if (dx * dx + dy * dy > MOVE_CANCEL_PX * MOVE_CANCEL_PX) {
-        s_touch_cancelled = true;
-        prv_cancel_hold_timer();
-      }
+    case TouchEvent_PositionUpdate:
+      gesture_touch(GestureTouchMove, event->x, event->y);
       break;
-    }
-
     case TouchEvent_Liftoff:
-      if (s_hold_timer && !s_touch_cancelled) {
-        // Released before the hold time: a tap.
-        prv_cancel_hold_timer();
-        prv_increment();
-      }
-      prv_cancel_hold_timer();
+      gesture_touch(GestureTouchUp, event->x, event->y);
       break;
   }
 }
@@ -226,16 +210,16 @@ static void prv_touch_handler(const TouchEvent *event, void *ctx) {
 // --- Buttons (fallback for the emulator / no-touch situations) ---------------
 // SELECT or UP: +1   DOWN or long-press SELECT: -1   BACK: exit
 
-static void prv_up_click(ClickRecognizerRef r, void *ctx) { prv_increment(); }
-static void prv_down_click(ClickRecognizerRef r, void *ctx) { prv_decrement(); }
-static void prv_select_click(ClickRecognizerRef r, void *ctx) { prv_increment(); }
-static void prv_select_long(ClickRecognizerRef r, void *ctx) { prv_decrement(); }
+static void prv_up_click(ClickRecognizerRef r, void *ctx) { prv_add_one(); }
+static void prv_down_click(ClickRecognizerRef r, void *ctx) { prv_remove_one(); }
+static void prv_select_click(ClickRecognizerRef r, void *ctx) { prv_add_one(); }
+static void prv_select_long(ClickRecognizerRef r, void *ctx) { prv_remove_one(); }
 
 static void prv_click_config(void *ctx) {
   window_single_click_subscribe(BUTTON_ID_UP, prv_up_click);
-  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, REPEAT_MS, prv_down_click);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, GESTURE_REPEAT_MS, prv_down_click);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_select_click);
-  window_long_click_subscribe(BUTTON_ID_SELECT, HOLD_MS, prv_select_long, NULL);
+  window_long_click_subscribe(BUTTON_ID_SELECT, GESTURE_HOLD_MS, prv_select_long, NULL);
 }
 
 // --- Midnight reset while the app is open ------------------------------------
@@ -262,6 +246,7 @@ static void prv_window_appear(Window *window) {
 
 static void prv_window_disappear(Window *window) {
   prv_wave_stop();
+  gesture_reset();
 }
 
 static void prv_window_unload(Window *window) {
@@ -300,6 +285,12 @@ static void prv_init(void) {
   window_set_touch_bridge_disabled(s_window, true);
   window_stack_push(s_window, true);
 
+  gesture_init(&(GestureCallbacks){
+    .apply = prv_gesture_apply,
+    .can_apply = prv_gesture_can_apply,
+    .start_timer = prv_gesture_start_timer,
+    .cancel_timer = prv_gesture_cancel_timer,
+  });
   touch_service_subscribe(prv_touch_handler, NULL);
   tick_timer_service_subscribe(DAY_UNIT, prv_day_tick);
   backlight_service_subscribe(prv_backlight_changed);
@@ -310,7 +301,7 @@ static void prv_deinit(void) {
   tick_timer_service_unsubscribe();
   backlight_service_unsubscribe();
   prv_wave_stop();
-  prv_cancel_hold_timer();
+  gesture_reset();
   window_destroy(s_window);
 }
 

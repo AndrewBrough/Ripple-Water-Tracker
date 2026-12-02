@@ -12,8 +12,18 @@ A one-screen water counter built for the Pebble Round 2 (`gabbro` platform). It 
   - From 41 glasses on, Oxford blue keeps rising over Duke blue. Black is only used for the empty screen at the start.
   - All of these are exact Pebble palette colours, so nothing is dithered. The colour map is `s_layer_colors` in `src/c/main.c`.
   - The water's surface is an animated, uniform sine wave that drifts sideways at 20 frames per second. It flattens out as a layer nears full, so 10, 20, … are completely full. The wave only moves while the backlight is on, so it follows the watch's backlight timeout setting. It pauses when the light goes off and resumes when it comes back on. The `WAVE_*` settings in `src/c/main.c` control it.
-- **Tap** anywhere: +1 glass (short buzz).
-- **Tap and hold for half a second**: −1 glass (longer buzz). Keep holding to take off another glass every 200ms. It won't go below 0.
+- Touch gestures (adding gives a short buzz, removing a longer one; the count never goes below 0):
+
+  | Gesture | Action |
+  |---|---|
+  | Tap anywhere | +1 |
+  | Tap and hold | −1 after half a second, then −1 every 200ms until you let go |
+  | Swipe up | +1 |
+  | Swipe down | −1 |
+  | Drag up and hold | +1 after half a second, then +1 every 200ms until you let go |
+  | Drag down and hold | −1 after half a second, then −1 every 200ms until you let go |
+
+  A swipe is any mostly-vertical drag of 30px or more that you then release; it doesn't have to be fast. Mostly-horizontal drags do nothing. Every gesture and button goes through the same add/remove action (`prv_adjust` in `src/c/main.c`). The gesture logic is in `src/c/gesture.c`.
 - The count resets to 0 each day, including at midnight if the app is open.
 - History is stored **on the watch only**. There's no phone or cloud sync.
 
@@ -72,6 +82,12 @@ pebble install --emulator emery --logs
 ```
 
 If the emulator doesn't pass mouse clicks through as touches, use the buttons (keyboard arrow keys) to test the counter.
+
+The gesture logic has unit tests that run on your PC without the SDK:
+
+```bash
+gcc -Wall -Isrc/c tests/gesture_test.c src/c/gesture.c -o build/gesture_test && ./build/gesture_test
+```
 
 Install on a real watch with the Pebble phone app's developer connection turned on:
 
