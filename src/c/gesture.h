@@ -12,7 +12,8 @@
 //   Swipe up / down          +1 / -1 on lift-off
 //   Pan up / down and hold   +1 / -1 after GESTURE_HOLD_MS of the drag, then
 //                            again every GESTURE_REPEAT_MS until lift-off
-// A mostly-horizontal drag cancels the touch and does nothing.
+// A mostly-horizontal drag doesn't change the count; when released it is
+// reported as a sideways swipe (used to open the history screen).
 
 #define GESTURE_HOLD_MS 500   // hold time before repeating starts
 #define GESTURE_REPEAT_MS 100 // repeat interval while still held
@@ -36,6 +37,9 @@ typedef struct
   // any pending timer.
   void (*start_timer)(uint32_t ms, void *ctx);
   void (*cancel_timer)(void *ctx);
+  // Optional: a mostly-horizontal swipe was released. direction is -1 for
+  // left (finger moved right to left), +1 for right.
+  void (*swipe_sideways)(int direction, void *ctx);
   void *ctx;
 } GestureCallbacks;
 

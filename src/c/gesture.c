@@ -5,7 +5,7 @@ typedef enum {
   StatePress,      // finger down, hasn't moved far: a tap, or a tap-and-hold
   StateDrag,       // vertical drag: a swipe if released, pan-and-hold if held
   StateRepeating,  // hold time passed: applying `s_delta` on a repeat timer
-  StateCancelled,  // horizontal drag: ignore the rest of this touch
+  StateSideways,   // horizontal drag: no count change; a sideways swipe on release
 } State;
 
 static GestureCallbacks s_cb;
@@ -62,7 +62,7 @@ void gesture_touch(GestureTouchType type, int x, int y) {
         s_delta = dy < 0 ? +1 : -1;
         prv_start_timer(GESTURE_HOLD_MS);  // pan-and-hold time starts now
       } else if (prv_abs(dx) >= GESTURE_MOVE_PX) {
-        s_state = StateCancelled;
+        s_state = StateSideways;
         prv_cancel_timer();
       }
       break;
@@ -74,8 +74,11 @@ void gesture_touch(GestureTouchType type, int x, int y) {
         prv_apply(+1);       // tap
       } else if (s_state == StateDrag) {
         prv_apply(s_delta);  // swipe
+      } else if (s_state == StateSideways && s_cb.swipe_sideways &&
+                 prv_abs(x - s_start_x) >= GESTURE_MOVE_PX) {
+        s_cb.swipe_sideways(x < s_start_x ? -1 : +1, s_cb.ctx);
       }
-      // Repeating or cancelled: everything has already happened.
+      // Repeating: everything has already happened.
       s_state = StateIdle;
       break;
   }

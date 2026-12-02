@@ -3,6 +3,7 @@
 #
 # Feel free to customize this to your needs.
 #
+import os
 import os.path
 
 top = '.'
@@ -23,8 +24,18 @@ def configure(ctx):
     ctx.load('pebble_sdk')
 
 
+# Development builds: `WATER_DEV=1 pebble build` adds simulated history so
+# the history screen always has data (see src/c/dev_data.h). A plain
+# `pebble build` never includes it. Never publish a WATER_DEV build.
+DEV_BUILD = os.environ.get('WATER_DEV') == '1'
+
+
 def build(ctx):
     ctx.load('pebble_sdk')
+
+    if DEV_BUILD:
+        from waflib import Logs
+        Logs.warn('*** WATER_DEV=1: DEVELOPMENT BUILD with simulated history. Do not publish. ***')
 
     build_worker = os.path.exists('worker_src')
     binaries = []
@@ -33,6 +44,8 @@ def build(ctx):
     for platform in ctx.env.TARGET_PLATFORMS:
         ctx.env = ctx.all_envs[platform]
         ctx.set_group(ctx.env.PLATFORM_NAME)
+        if DEV_BUILD:
+            ctx.env.append_value('DEFINES', 'WATER_DEV_DATA')
         app_elf = '{}/pebble-app.elf'.format(ctx.env.BUILD_DIR)
         ctx.pbl_build(source=ctx.path.ant_glob('src/c/**/*.c'), target=app_elf, bin_type='app')
 

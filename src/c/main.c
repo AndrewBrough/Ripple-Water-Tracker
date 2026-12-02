@@ -1,25 +1,15 @@
 #include <pebble.h>
 #include "storage.h"
 #include "gesture.h"
+#include "water_style.h"
+#include "history_window.h"
 
 // --- Look and feel -----------------------------------------------------------
 #define EMPTY_COLOR GColorBlack       // 0 glasses
 #define FG_COLOR GColorWhite
 
-// Water is drawn in layers, one per `goal` glasses (10 by default):
-// 1-10 fills layer 1, 11-20 fills layer 2 on top of it, and so on forever.
-// Each layer is a solid colour from this map, lightest first. Layer 1 rises
-// over black; every later layer rises over the (full) layer before it. Once
-// the map runs out, the darkest colour keeps rising over the second darkest.
-// All of these are exact Pebble palette colours, so there is no dithering.
-static const GColor8 s_layer_colors[] = {
-  { .argb = GColorPictonBlueARGB8 },    // layer 1 (lightest)
-  { .argb = GColorBlueMoonARGB8 },      // layer 2
-  { .argb = GColorBlueARGB8 },          // layer 3
-  { .argb = GColorDukeBlueARGB8 },      // layer 4
-  { .argb = GColorOxfordBlueARGB8 },    // layer 5+ (darkest)
-};
-#define NUM_LAYER_COLORS ((int)ARRAY_LENGTH(s_layer_colors))
+// Water layer colours and fill amounts come from water_style.c, shared with
+// the history screen.
 
 #define NUMBER_FONT FONT_KEY_LECO_60_BOLD_NUMBERS_AM_PM
 
@@ -66,22 +56,18 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
   int w = bounds.size.w;
   int h = bounds.size.h;
 
-  GColor back = EMPTY_COLOR;
+  WaterFill fill = water_fill_for(count, goal);
   if (count > 0) {
-    int k = (count - 1) / goal;              // 0-based index of the rising layer
-    int in_layer = count - k * goal;         // 1..goal
-    int front_h = h * in_layer / goal;
-    if (k > NUM_LAYER_COLORS - 1) k = NUM_LAYER_COLORS - 1;
-    if (k > 0) back = s_layer_colors[k - 1];
+    int front_h = water_fill_length(fill, h);
 
     int surface = h - front_h;  // rest level of the water's surface
     // Shrink the wave as the layer nears full, so 10, 20, ... is completely
     // full with no troughs of the colour behind showing at the top.
     int amp = surface < WAVE_AMP ? surface : WAVE_AMP;
 
-    graphics_context_set_fill_color(ctx, back);
+    graphics_context_set_fill_color(ctx, fill.back);
     graphics_fill_rect(ctx, bounds, 0, GCornerNone);
-    graphics_context_set_fill_color(ctx, s_layer_colors[k]);
+    graphics_context_set_fill_color(ctx, fill.front);
     // One 1px-wide column of water per x, its top following the waves.
     for (int x = 0; x < w; x++) {
       int32_t a = (x * TRIG_MAX_ANGLE / WAVE_LEN + s_wave_phase) % TRIG_MAX_ANGLE;
@@ -91,7 +77,7 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
       graphics_fill_rect(ctx, GRect(x, y, 1, h - y), 0, GCornerNone);
     }
   } else {
-    graphics_context_set_fill_color(ctx, back);
+    graphics_context_set_fill_color(ctx, fill.back);
     graphics_fill_rect(ctx, bounds, 0, GCornerNone);
   }
 
@@ -105,6 +91,13 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
   graphics_draw_text(ctx, s_number_buf, s_number_font,
                      GRect(0, num_y, bounds.size.w, num_size.h + 8),
                      GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+
+#ifdef WATER_DEV_DATA
+  // Make development builds impossible to mistake for a release build.
+  graphics_draw_text(ctx, "DEV", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                     GRect(0, PBL_IF_ROUND_ELSE(14, 4), bounds.size.w, 18),
+                     GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+#endif
 }
 
 // --- Wave animation ----------------------------------------------------------
@@ -193,7 +186,22 @@ static void prv_gesture_start_timer(uint32_t ms, void *ctx) {
   s_gesture_timer = app_timer_register(ms, prv_gesture_timer_cb, NULL);
 }
 
+// Swipe left on the main screen opens the history list.
+static void prv_gesture_swipe_sideways(int direction, void *ctx) {
+  if (direction < 0) {
+    history_window_push();
+  }
+}
+
 static void prv_touch_handler(const TouchEvent *event, void *ctx) {
+  // One touch subscription serves the whole app: send touches to whichever
+  // screen is on top.
+  if (history_window_is_top()) {
+    history_window_handle_touch(event);
+    return;
+  }
+  if (window_stack_get_top_window() != s_window) return;
+
   switch (event->type) {
     case TouchEvent_Touchdown:
       gesture_touch(GestureTouchDown, event->x, event->y);
@@ -208,15 +216,18 @@ static void prv_touch_handler(const TouchEvent *event, void *ctx) {
 }
 
 // --- Buttons (fallback for the emulator / no-touch situations) ---------------
-// SELECT or UP: +1   DOWN or long-press SELECT: -1   BACK: exit
+// SELECT or UP: +1   DOWN or long-press SELECT: -1   long-press UP: history
+// BACK: exit
 
 static void prv_up_click(ClickRecognizerRef r, void *ctx) { prv_add_one(); }
 static void prv_down_click(ClickRecognizerRef r, void *ctx) { prv_remove_one(); }
 static void prv_select_click(ClickRecognizerRef r, void *ctx) { prv_add_one(); }
 static void prv_select_long(ClickRecognizerRef r, void *ctx) { prv_remove_one(); }
+static void prv_up_long(ClickRecognizerRef r, void *ctx) { history_window_push(); }
 
 static void prv_click_config(void *ctx) {
   window_single_click_subscribe(BUTTON_ID_UP, prv_up_click);
+  window_long_click_subscribe(BUTTON_ID_UP, GESTURE_HOLD_MS, prv_up_long, NULL);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, GESTURE_REPEAT_MS, prv_down_click);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_select_click);
   window_long_click_subscribe(BUTTON_ID_SELECT, GESTURE_HOLD_MS, prv_select_long, NULL);
@@ -290,6 +301,7 @@ static void prv_init(void) {
     .can_apply = prv_gesture_can_apply,
     .start_timer = prv_gesture_start_timer,
     .cancel_timer = prv_gesture_cancel_timer,
+    .swipe_sideways = prv_gesture_swipe_sideways,
   });
   touch_service_subscribe(prv_touch_handler, NULL);
   tick_timer_service_subscribe(DAY_UNIT, prv_day_tick);
