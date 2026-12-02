@@ -1,5 +1,6 @@
 #include "settings_window.h"
 #include "settings.h"
+#include "app_info.h"
 
 #define HEADER_HEIGHT 40
 #define ROW_HEIGHT 40
@@ -7,6 +8,10 @@
 #define TAP_SLOP_PX 10      // a touch that moves less than this is a tap
 #define SIDE_SWIPE_PX 40    // sideways swipe at least this far to go back
 #define VALUE_COLOR GColorPictonBlue  // the first water blue
+// Version text at the bottom: narrower on round so it wraps onto two lines
+// that fit inside the circle near the rim.
+#define VERSION_WIDTH PBL_IF_ROUND_ELSE(150, 188)
+#define VERSION_BOTTOM PBL_IF_ROUND_ELSE(22, 4)  // gap below the text
 
 // --- Options -------------------------------------------------------------------
 // One entry per row. To add a setting, add a row here.
@@ -30,6 +35,7 @@ static const SettingRow ROWS[] = {
 
 static Window *s_window;
 static MenuLayer *s_menu;
+static Layer *s_version_layer;
 static GFont s_title_font;
 static GFont s_label_font;
 static GFont s_value_font;
@@ -142,6 +148,24 @@ void settings_window_handle_touch(const TouchEvent *event) {
   }
 }
 
+// --- Version ---------------------------------------------------------------------
+
+static const char VERSION_TEXT[] = APP_NAME " version " APP_COMMIT;
+
+static void prv_draw_version(Layer *layer, GContext *ctx) {
+  GRect b = layer_get_bounds(layer);
+  GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_14);
+  GRect box = GRect((b.size.w - VERSION_WIDTH) / 2, 0, VERSION_WIDTH, b.size.h);
+  GSize size = graphics_text_layout_get_content_size(VERSION_TEXT, font, box,
+                                                     GTextOverflowModeWordWrap,
+                                                     GTextAlignmentCenter);
+  box.origin.y = b.size.h - VERSION_BOTTOM - size.h - 4;  // 4: font's bottom padding
+  box.size.h = size.h + 4;
+  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_draw_text(ctx, VERSION_TEXT, font, box, GTextOverflowModeWordWrap,
+                     GTextAlignmentCenter, NULL);
+}
+
 // --- Window --------------------------------------------------------------------
 
 static void prv_window_load(Window *window) {
@@ -165,9 +189,15 @@ static void prv_window_load(Window *window) {
   menu_layer_set_center_focused(s_menu, PBL_IF_ROUND_ELSE(true, false));
   menu_layer_set_click_config_onto_window(s_menu, window);  // UP/DOWN, SELECT, BACK
   layer_add_child(root, menu_layer_get_layer(s_menu));
+
+  // Drawn over the bottom of the menu, which is empty there with one option.
+  s_version_layer = layer_create(layer_get_bounds(root));
+  layer_set_update_proc(s_version_layer, prv_draw_version);
+  layer_add_child(root, s_version_layer);
 }
 
 static void prv_window_unload(Window *window) {
+  layer_destroy(s_version_layer);
   menu_layer_destroy(s_menu);
   s_menu = NULL;
   window_destroy(s_window);

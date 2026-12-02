@@ -1,12 +1,12 @@
 {
-  "name": "watertracker",
+  "name": "ripple-water-tracker",
   "author": "Andrew",
   "version": "1.0.0",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
   "pebble": {
-    "displayName": "Water",
+    "displayName": "Ripple Water Tracker",
     "uuid": "9462c26f-1f3f-4db9-a8ec-f2695e6700eb",
     "sdkVersion": "3",
     "enableMultiJS": false,
