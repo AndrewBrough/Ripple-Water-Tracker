@@ -3,6 +3,7 @@
 | Pebble Round 2 (`gabbro`) | Pebble Time 2 (`emery`) |
 |---|---|
 | ![Round 2 preview at 0, 3, 7, 13, 18, 24, 31, 38 and 46](public/watertracker-preview.png) | ![Time 2 preview at 0, 3, 7, 13, 18, 24, 31, 38 and 46](public/watertracker-preview-rect.png) |
+| ![Round 2 daily and monthly history screens](public/watertracker-history.png) | ![Time 2 daily and monthly history screens](public/watertracker-history-rect.png) |
 
 A water counter built for the Pebble Round 2 (`gabbro` platform). It also builds for the rectangular Pebble Time 2 (`emery`), which has a touchscreen too. The layout adapts to either screen.
 
