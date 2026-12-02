@@ -135,6 +135,7 @@ static void prv_backlight_changed(bool on) {
   } else {
     prv_wave_stop();
   }
+  list_window_backlight_changed(on);
 }
 
 // --- Actions -----------------------------------------------------------------

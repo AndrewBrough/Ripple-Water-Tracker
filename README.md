@@ -41,6 +41,9 @@ There are two history screens side by side, to the right of the main screen:
 | Monthly | Swipe left on the daily screen, or press SELECT | One per month, e.g. "Dec 2026" | Average per day that month, e.g. "7.4" |
 
 - Each row's background uses the main screen's water colours, filling left to right. Monthly averages fill to the exact fraction (7.4 fills 74% of the first layer).
+- The water's right edge on each row is a small moving wave. It's one wave running down the whole screen, so the edges of neighbouring rows line up. Empty and completely full rows stay flat.
+- To keep it cheap, the wave animates at 10 frames per second, only while the backlight is on, and holds still while you scroll. Each row's text width is measured once and remembered. The `WAVE_*` settings at the top of `src/c/list_window.c` control it.
+- Dev builds (`WATER_DEV=1`) log how long the rows take to draw, as "List rows: N ms per frame", every 2 seconds while the wave runs. Check this with `pebble logs` on a real watch; the emulator's timings don't reflect real hardware.
 - Every calendar day from today back to the oldest record counts (up to a year). Days the app wasn't opened count as 0, in the daily list and in the monthly averages. The current month averages only the days so far; the oldest month starts from its first record.
 - Scroll by dragging up and down, or with UP/DOWN. Swipe right or press BACK to go back one screen.
 - On the round screen the selected row stays in the middle. Text on each row is kept inside the circle; rows too close to the rim to fit both the label and the value show no text until you scroll them nearer.
