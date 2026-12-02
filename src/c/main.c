@@ -22,6 +22,16 @@ static const GColor8 s_layer_colors[] = {
 
 #define NUMBER_FONT FONT_KEY_LECO_60_BOLD_NUMBERS_AM_PM
 
+// --- Wave on the water's surface ---------------------------------------------
+// The surface is a single, uniform sine wave. Each frame shifts it sideways
+// so the water looks like it's moving.
+#define WAVE_AMP 5            // px, wave height (crest to rest level)
+#define WAVE_LEN 130          // px, wavelength (2 waves across the screen)
+#define WAVE_SPEED (TRIG_MAX_ANGLE / 40)  // phase step per frame (one wavelength every 2s)
+#define WAVE_FRAME_MS 50      // 20 frames per second
+// The wave only moves while the backlight is on, so it follows the user's
+// backlight timeout setting and pauses (saving battery) when the light goes off.
+
 // --- Gesture tuning ----------------------------------------------------------
 #define HOLD_MS 500           // Hold this long to subtract a glass (fires while still held).
 #define REPEAT_MS 200         // Keep holding: subtract another glass this often.
@@ -36,6 +46,10 @@ static char s_number_buf[8];
 static AppTimer *s_hold_timer;
 static bool s_touch_cancelled;
 static GPoint s_touch_start;
+
+// Wave animation state
+static int32_t s_wave_phase;
+static AppTimer *s_wave_timer;
 
 // --- Drawing -----------------------------------------------------------------
 
@@ -64,10 +78,22 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
     if (k > NUM_LAYER_COLORS - 1) k = NUM_LAYER_COLORS - 1;
     if (k > 0) back = s_layer_colors[k - 1];
 
+    int surface = h - front_h;  // rest level of the water's surface
+    // Shrink the wave as the layer nears full, so 10, 20, ... is completely
+    // full with no troughs of the colour behind showing at the top.
+    int amp = surface < WAVE_AMP ? surface : WAVE_AMP;
+
     graphics_context_set_fill_color(ctx, back);
-    graphics_fill_rect(ctx, GRect(0, 0, w, h - front_h), 0, GCornerNone);
+    graphics_fill_rect(ctx, bounds, 0, GCornerNone);
     graphics_context_set_fill_color(ctx, s_layer_colors[k]);
-    graphics_fill_rect(ctx, GRect(0, h - front_h, w, front_h), 0, GCornerNone);
+    // One 1px-wide column of water per x, its top following the waves.
+    for (int x = 0; x < w; x++) {
+      int32_t a = (x * TRIG_MAX_ANGLE / WAVE_LEN + s_wave_phase) % TRIG_MAX_ANGLE;
+      int y = surface + amp * sin_lookup(a) / TRIG_MAX_RATIO;
+      if (y < 0) y = 0;
+      if (y > h) y = h;
+      graphics_fill_rect(ctx, GRect(x, y, 1, h - y), 0, GCornerNone);
+    }
   } else {
     graphics_context_set_fill_color(ctx, back);
     graphics_fill_rect(ctx, bounds, 0, GCornerNone);
@@ -85,12 +111,49 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
                      GTextOverflowModeFill, GTextAlignmentCenter, NULL);
 }
 
+// --- Wave animation ----------------------------------------------------------
+
+static void prv_wave_frame(void *ctx) {
+  s_wave_timer = NULL;
+  s_wave_phase = (s_wave_phase + WAVE_SPEED) % TRIG_MAX_ANGLE;
+  layer_mark_dirty(s_canvas);
+  // Safety net in case an "off" event is ever missed.
+  if (light_is_on()) {
+    s_wave_timer = app_timer_register(WAVE_FRAME_MS, prv_wave_frame, NULL);
+  }
+}
+
+// Start (or resume) the animation if the backlight is on.
+static void prv_wave_start(void) {
+  if (!s_wave_timer && light_is_on()) {
+    s_wave_timer = app_timer_register(WAVE_FRAME_MS, prv_wave_frame, NULL);
+  }
+}
+
+static void prv_wave_stop(void) {
+  if (s_wave_timer) {
+    app_timer_cancel(s_wave_timer);
+    s_wave_timer = NULL;
+  }
+}
+
+// Called by the system each time the backlight turns on or fully off.
+static void prv_backlight_changed(bool on) {
+  APP_LOG(APP_LOG_LEVEL_DEBUG, "Backlight %s", on ? "on" : "off");
+  if (on) {
+    prv_wave_start();
+  } else {
+    prv_wave_stop();
+  }
+}
+
 // --- Actions -----------------------------------------------------------------
 
 static void prv_change(int delta) {
   storage_check_rollover();  // in case the app was left open past midnight
   storage_add(delta);
   prv_update_text();
+  prv_wave_start();
 }
 
 static void prv_increment(void) {
@@ -193,6 +256,14 @@ static void prv_window_load(Window *window) {
   prv_update_text();
 }
 
+static void prv_window_appear(Window *window) {
+  prv_wave_start();
+}
+
+static void prv_window_disappear(Window *window) {
+  prv_wave_stop();
+}
+
 static void prv_window_unload(Window *window) {
   layer_destroy(s_canvas);
 }
@@ -220,6 +291,8 @@ static void prv_init(void) {
   window_set_click_config_provider(s_window, prv_click_config);
   window_set_window_handlers(s_window, (WindowHandlers){
     .load = prv_window_load,
+    .appear = prv_window_appear,
+    .disappear = prv_window_disappear,
     .unload = prv_window_unload,
   });
   // Take raw touch ourselves so the system doesn't also turn a tap into a
@@ -229,11 +302,14 @@ static void prv_init(void) {
 
   touch_service_subscribe(prv_touch_handler, NULL);
   tick_timer_service_subscribe(DAY_UNIT, prv_day_tick);
+  backlight_service_subscribe(prv_backlight_changed);
 }
 
 static void prv_deinit(void) {
   touch_service_unsubscribe();
   tick_timer_service_unsubscribe();
+  backlight_service_unsubscribe();
+  prv_wave_stop();
   prv_cancel_hold_timer();
   window_destroy(s_window);
 }

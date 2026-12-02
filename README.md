@@ -9,6 +9,7 @@ A one-screen water counter for the Pebble Round 2 (`gabbro` platform).
   - Every further 10 glasses stacks a new, darker layer over the full one before it. The colours, lightest first, are picton blue, blue moon, blue, Duke blue and Oxford blue.
   - From 41 glasses on, Oxford blue keeps rising over Duke blue. Black is only used for the empty screen at the start.
   - All of these are exact Pebble palette colours, so nothing is dithered. The colour map is `s_layer_colors` in `src/c/main.c`.
+  - The water's surface is an animated wave made of two sine waves that drift sideways at 20 frames per second. It flattens out as a layer nears full, so 10, 20, … are completely full. The wave only moves while the backlight is on, so it follows the watch's backlight timeout setting. It pauses when the light goes off and resumes when it comes back on. The `WAVE_*` settings in `src/c/main.c` control it.
 - **Tap** anywhere: +1 glass (short buzz).
 - **Tap and hold for half a second**: −1 glass (longer buzz). Keep holding to take off another glass every 200ms. It won't go below 0.
 - The count resets to 0 each day, including at midnight if the app is open.
