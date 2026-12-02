@@ -1,0 +1,69 @@
+# Water Tracker for Pebble Round 2
+
+A one-screen water counter for the Pebble Round 2 (`gabbro` platform).
+
+- Today's count as a big white bold number, with no units shown, over a screen that fills with water.
+  - The screen starts black at 0. The lightest blue rises from the bottom, one tenth of the screen per glass, and fills the screen at the daily goal of 10.
+  - Every further 10 glasses stacks a new, darker layer over the full one before it. The colours, lightest first, are picton blue, blue moon, blue, Duke blue and Oxford blue.
+  - From 41 glasses on, Oxford blue keeps rising over Duke blue. Black is only used for the empty screen at the start.
+  - All of these are exact Pebble palette colours, so nothing is dithered. The colour map is `s_layer_colors` in `src/c/main.c`.
+- **Tap** anywhere: +1 glass (short buzz).
+- **Tap and hold for half a second**: −1 glass (longer buzz). Keep holding to take off another glass every 200ms. It won't go below 0.
+- The count resets to 0 each day, including at midnight if the app is open.
+- History is stored **on the watch only**. There's no phone or cloud sync.
+
+Buttons also work, which helps in the emulator: SELECT/UP = +1, DOWN or holding SELECT for half a second = −1, BACK = exit.
+
+## Data stored per day
+
+Each day the app is used gets a 16-byte `DayRecord` (see `src/c/storage.h`), indexed by date:
+
+| Field      | Meaning                                   |
+|------------|-------------------------------------------|
+| `date`     | Local date as `YYYYMMDD` (the day index)  |
+| `count`    | Glasses drunk that day                    |
+| `goal`     | Daily goal at the time (default 8)        |
+| `first_ts` | Unix time of the first glass              |
+| `last_ts`  | Unix time of the last change              |
+
+Records sit in a ring buffer of the last 180 days, saved to persistent storage in 256-byte chunks. Days you never opened the app have no record, so count them as 0. On launch, the app writes the last 14 days to the log (`pebble logs`).
+
+## Development setup (Ubuntu 24.04 / WSL2)
+
+```bash
+sudo apt install libsdl2-2.0-0 libasound2t64 libpulse0
+```
+
+```bash
+python3 -m venv ~/.pebble-venv
+```
+
+```bash
+~/.pebble-venv/bin/pip install pebble-tool uv
+```
+
+```bash
+echo 'export PATH="$HOME/.pebble-venv/bin:$PATH"' >> ~/.zshrc
+```
+
+```bash
+pebble sdk install latest
+```
+
+## Build and run
+
+```bash
+pebble build
+```
+
+```bash
+pebble install --emulator gabbro --logs
+```
+
+If the emulator doesn't pass mouse clicks through as touches, use the buttons (keyboard arrow keys) to test the counter.
+
+Install on a real watch with the Pebble phone app's developer connection turned on:
+
+```bash
+pebble install --phone <PHONE_IP>
+```
