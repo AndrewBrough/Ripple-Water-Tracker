@@ -1,5 +1,7 @@
 # Water Tracker for Pebble Round 2
 
+![Water Tracker preview at 5, 15, 25, 35, 45 and 55 glasses](public/watertracker-preview.png)
+
 A one-screen water counter for the Pebble Round 2 (`gabbro` platform).
 
 - Today's count as a big white bold number, with no units shown, over a screen that fills with water.
