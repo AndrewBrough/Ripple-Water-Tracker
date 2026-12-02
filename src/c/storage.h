@@ -34,6 +34,8 @@ void storage_add(int delta);
 // Number of days stored (including today).
 uint16_t storage_history_len(void);
 
-// Read a past day: 0 = today, 1 = the previous recorded day, and so on.
-// Returns false if days_back is out of range.
-bool storage_get(uint16_t days_back, DayRecord *out);
+// Read every stored day into `out`, newest first (index 0 is today), up to
+// `max` records. Reads each storage chunk once, so this is the way to load
+// history: call it once and pass the records to whatever needs them.
+// Returns the number of records written.
+int storage_read_all(DayRecord *out, int max);

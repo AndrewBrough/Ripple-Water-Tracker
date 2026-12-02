@@ -20,6 +20,8 @@ typedef struct {
 typedef struct {
   // Called on swipe left or SELECT. NULL = nothing.
   void (*next)(void);
+  // Called once when the screen closes, e.g. to release shared data. Optional.
+  void (*closed)(void);
 } ListWindowActions;
 
 // Push a list screen. Takes ownership of `rows` (allocated with malloc) and

@@ -271,14 +271,12 @@ static void prv_window_unload(Window *window) {
 // Dev builds only: log the last 14 stored days at launch. Left out of normal
 // builds entirely, which also skips the storage reads it needs.
 static void prv_log_history(void) {
-  uint16_t n = storage_history_len();
-  DEV_LOG(APP_LOG_LEVEL_INFO, "History: %d day(s)", n);
-  for (uint16_t i = 0; i < n && i < 14; i++) {
-    DayRecord rec;
-    if (storage_get(i, &rec)) {
-      DEV_LOG(APP_LOG_LEVEL_INFO, "  %lu: %u glasses (goal %u)",
-              (unsigned long)rec.date, rec.count, rec.goal);
-    }
+  DayRecord recs[14];
+  int n = storage_read_all(recs, 14);
+  DEV_LOG(APP_LOG_LEVEL_INFO, "History: %d day(s) stored", storage_history_len());
+  for (int i = 0; i < n; i++) {
+    DEV_LOG(APP_LOG_LEVEL_INFO, "  %lu: %u glasses (goal %u)",
+            (unsigned long)recs[i].date, recs[i].count, recs[i].goal);
   }
 }
 #endif

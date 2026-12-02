@@ -62,7 +62,9 @@ Each day the app is used gets a 16-byte `DayRecord` (see `src/c/storage.h`), ind
 | `first_ts` | Unix time of the first glass              |
 | `last_ts`  | Unix time of the last change              |
 
-Records sit in a ring buffer of the last 180 days, saved to persistent storage in 256-byte chunks. Days you never opened the app have no record, so count them as 0. On launch, the app writes the last 14 days to the log (`pebble logs`).
+Records sit in a ring buffer of the last 180 days, saved to persistent storage in 240-byte chunks of 15 days. Days you never opened the app have no record, so count them as 0.
+
+History is loaded with `storage_read_all` (`src/c/storage.c`), which reads each chunk once. Opening the daily screen reads storage one time; the day list is then shared with the monthly screen and freed when the last history screen closes (`src/c/history_window.c`). In dev builds, the app also writes the last 14 days to the log on launch (`pebble logs`).
 
 ## Development setup (Ubuntu 24.04 / WSL2)
 
@@ -104,7 +106,7 @@ pebble install --emulator emery --logs
 
 If the emulator doesn't pass mouse clicks through as touches, use the buttons (keyboard arrow keys) to test the counter.
 
-The gesture logic and the history day list and monthly averages have unit tests that run on your PC without the SDK:
+The gesture logic, the history day list and monthly averages, and storage have unit tests that run on your PC without the SDK:
 
 ```bash
 gcc -Wall -Isrc/c tests/gesture_test.c src/c/gesture.c -o build/gesture_test && ./build/gesture_test
@@ -112,6 +114,12 @@ gcc -Wall -Isrc/c tests/gesture_test.c src/c/gesture.c -o build/gesture_test && 
 
 ```bash
 gcc -Wall -Isrc/c tests/history_test.c src/c/history.c -o build/history_test && ./build/history_test
+```
+
+The storage test uses a stand-in `pebble.h` (`tests/fake_pebble/`) with in-memory storage, and checks that history survives a restart, wraps after 180 days, and is read one chunk at a time:
+
+```bash
+gcc -Wall -fsanitize=address,undefined -Itests/fake_pebble -Isrc/c tests/storage_test.c src/c/storage.c -o build/storage_test && ./build/storage_test
 ```
 
 ### Development build with simulated history
@@ -125,7 +133,8 @@ WATER_DEV=1 pebble build
 - This adds 60 days of made-up history before today (with a few missing days) to both history screens. Today stays real.
 - The simulated days are only shown, never saved, so they can't mix with real data even on your own watch.
 - Dev builds print a warning while building and show a small "DEV" at the top of the main screen.
-- A plain `pebble build` contains none of the simulated-data code. Always do a plain build before installing for real use or publishing.
+- Debug logging (backlight changes, new day, the 14-day history dump, list draw timings) only happens in dev builds, through `DEV_LOG` in `src/c/dev_log.h`. Normal builds only log a failed storage write.
+- A plain `pebble build` contains none of the simulated-data or debug-logging code. Always do a plain build before installing for real use or publishing.
 - The simulated data is generated in `src/c/dev_data.c`; the flag is handled in `wscript`.
 
 Install on a real watch with the Pebble phone app's developer connection turned on:

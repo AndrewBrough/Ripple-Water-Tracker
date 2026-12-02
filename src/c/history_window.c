@@ -14,10 +14,23 @@ static const char *prv_month_name(uint32_t month) {
   return (month >= 1 && month <= 12) ? MONTHS[month - 1] : "?";
 }
 
+// --- Shared day list -----------------------------------------------------------
+// Storage is read once, when the first history screen opens. The resulting day
+// list is shared by every history screen on the stack and freed when the last
+// one closes, so going daily -> monthly doesn't read storage again.
+
+static HistoryRow *s_days;
+static int s_num_days;
+static int s_days_users;  // history screens currently open that use s_days
+
 // One row per calendar day, newest first, from storage (plus simulated days
-// in WATER_DEV builds). Returns a malloc'd array the caller frees.
-static HistoryRow *prv_load_days(int *num_days) {
-  *num_days = 0;
+// in WATER_DEV builds).
+static bool prv_days_acquire(void) {
+  if (s_days) {
+    s_days_users++;
+    return true;
+  }
+
   storage_check_rollover();
   const DayRecord *today = storage_today();
   int num_real = storage_history_len();
@@ -26,12 +39,14 @@ static HistoryRow *prv_load_days(int *num_days) {
 #ifdef WATER_DEV_DATA
   capacity += DEV_DATA_DAYS;
 #endif
+  DayRecord *stored = malloc(sizeof(DayRecord) * (num_real > 0 ? num_real : 1));
   HistoryRow *records = malloc(sizeof(HistoryRow) * (capacity > 0 ? capacity : 1));
   HistoryRow *days = malloc(sizeof(HistoryRow) * HISTORY_MAX_ROWS);
-  if (!records || !days) {
+  if (!stored || !records || !days) {
+    free(stored);
     free(records);
     free(days);
-    return NULL;
+    return false;
   }
 
   int n = 0;
@@ -39,30 +54,40 @@ static HistoryRow *prv_load_days(int *num_days) {
   // Simulated days go first so any real record for the same day wins.
   n += dev_data_fill(records, DEV_DATA_DAYS, today->date);
 #endif
-  for (int i = 0; i < num_real; i++) {
-    DayRecord rec;
-    if (storage_get(i, &rec)) {
-      records[n++] = (HistoryRow){ .date = rec.date, .count = rec.count, .goal = rec.goal };
-    }
+  int num_stored = storage_read_all(stored, num_real);  // the one storage read
+  for (int i = 0; i < num_stored; i++) {
+    records[n++] = (HistoryRow){ .date = stored[i].date, .count = stored[i].count,
+                                 .goal = stored[i].goal };
   }
+  free(stored);
 
-  *num_days = history_build_rows(records, n, today->date, today->goal, days, HISTORY_MAX_ROWS);
+  s_num_days = history_build_rows(records, n, today->date, today->goal, days, HISTORY_MAX_ROWS);
   free(records);
-  return days;
+  s_days = days;
+  s_days_users = 1;
+  return true;
 }
 
+static void prv_days_release(void) {
+  if (s_days_users > 0 && --s_days_users == 0) {
+    free(s_days);
+    s_days = NULL;
+    s_num_days = 0;
+  }
+}
+
+// --- Screens -------------------------------------------------------------------
+
 void history_window_push(void) {
-  int num_days;
-  HistoryRow *days = prv_load_days(&num_days);
-  if (!days) return;
-  ListRow *rows = malloc(sizeof(ListRow) * (num_days > 0 ? num_days : 1));
+  if (!prv_days_acquire()) return;
+  ListRow *rows = malloc(sizeof(ListRow) * (s_num_days > 0 ? s_num_days : 1));
   if (!rows) {
-    free(days);
+    prv_days_release();
     return;
   }
 
-  for (int i = 0; i < num_days; i++) {
-    const HistoryRow *d = &days[i];
+  for (int i = 0; i < s_num_days; i++) {
+    const HistoryRow *d = &s_days[i];
     ListRow *r = &rows[i];
     snprintf(r->label, sizeof(r->label), "%s %d", prv_month_name(d->date / 100 % 100),
              (int)(d->date % 100));
@@ -70,21 +95,23 @@ void history_window_push(void) {
     r->tenths = (int32_t)d->count * 10;
     r->goal = d->goal;
   }
-  free(days);
 
-  list_window_push(rows, num_days, (ListWindowActions){ .next = history_window_push_monthly });
+  list_window_push(rows, s_num_days, (ListWindowActions){
+    .next = history_window_push_monthly,
+    .closed = prv_days_release,
+  });
 }
 
 void history_window_push_monthly(void) {
-  int num_days;
-  HistoryRow *days = prv_load_days(&num_days);
-  if (!days) return;
+  if (!prv_days_acquire()) return;
   HistoryMonth months[MAX_MONTHS];
-  int num_months = history_build_months(days, num_days, months, MAX_MONTHS);
-  free(days);
+  int num_months = history_build_months(s_days, s_num_days, months, MAX_MONTHS);
 
   ListRow *rows = malloc(sizeof(ListRow) * (num_months > 0 ? num_months : 1));
-  if (!rows) return;
+  if (!rows) {
+    prv_days_release();
+    return;
+  }
   for (int i = 0; i < num_months; i++) {
     const HistoryMonth *m = &months[i];
     ListRow *r = &rows[i];
@@ -98,5 +125,8 @@ void history_window_push_monthly(void) {
     r->goal = m->goal;
   }
 
-  list_window_push(rows, num_months, (ListWindowActions){ .next = NULL });
+  list_window_push(rows, num_months, (ListWindowActions){
+    .next = NULL,
+    .closed = prv_days_release,
+  });
 }

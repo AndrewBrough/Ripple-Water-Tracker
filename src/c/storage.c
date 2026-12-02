@@ -39,11 +39,14 @@ static uint32_t prv_today_date(void) {
   return (uint32_t)((t->tm_year + 1900) * 10000 + (t->tm_mon + 1) * 100 + t->tm_mday);
 }
 
+#define CHUNK_BYTES (RECORDS_PER_CHUNK * sizeof(DayRecord))
+
+// Read one chunk of records. `buf` must hold RECORDS_PER_CHUNK records.
 static void prv_read_chunk(uint32_t chunk, DayRecord *buf) {
-  memset(buf, 0, PERSIST_DATA_MAX_LENGTH);
+  memset(buf, 0, CHUNK_BYTES);
   uint32_t key = KEY_CHUNK_BASE + chunk;
   if (persist_exists(key)) {
-    persist_read_data(key, buf, RECORDS_PER_CHUNK * sizeof(DayRecord));
+    persist_read_data(key, buf, CHUNK_BYTES);
   }
 }
 
@@ -58,7 +61,7 @@ static void prv_write_record(uint16_t ring_idx, const DayRecord *rec) {
   uint32_t chunk = ring_idx / RECORDS_PER_CHUNK;
   prv_read_chunk(chunk, buf);
   buf[ring_idx % RECORDS_PER_CHUNK] = *rec;
-  int written = persist_write_data(KEY_CHUNK_BASE + chunk, buf, RECORDS_PER_CHUNK * sizeof(DayRecord));
+  int written = persist_write_data(KEY_CHUNK_BASE + chunk, buf, CHUNK_BYTES);
   if (written < 0) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "persist write failed for chunk %d: %d", (int)chunk, written);
   }
@@ -141,13 +144,24 @@ uint16_t storage_history_len(void) {
   return s_meta.len;
 }
 
-bool storage_get(uint16_t days_back, DayRecord *out) {
-  if (days_back >= s_meta.len) return false;
-  if (days_back == 0) {
-    *out = s_today;
-    return true;
+int storage_read_all(DayRecord *out, int max) {
+  int n = s_meta.len < max ? s_meta.len : max;
+  if (n <= 0) return 0;
+  out[0] = s_today;  // today is always current in memory
+
+  // Walk back through the ring (newest to oldest), loading each chunk only
+  // when the walk first reaches it: at most NUM_CHUNKS reads (plus one if the
+  // ring wraps mid-chunk), instead of one read per day.
+  DayRecord buf[RECORDS_PER_CHUNK];
+  int32_t loaded = -1;
+  for (int i = 1; i < n; i++) {
+    uint16_t idx = (s_meta.head + STORAGE_HISTORY_DAYS - i) % STORAGE_HISTORY_DAYS;
+    int32_t chunk = idx / RECORDS_PER_CHUNK;
+    if (chunk != loaded) {
+      prv_read_chunk((uint32_t)chunk, buf);
+      loaded = chunk;
+    }
+    out[i] = buf[idx % RECORDS_PER_CHUNK];
   }
-  uint16_t idx = (s_meta.head + STORAGE_HISTORY_DAYS - days_back) % STORAGE_HISTORY_DAYS;
-  prv_read_record(idx, out);
-  return true;
+  return n;
 }

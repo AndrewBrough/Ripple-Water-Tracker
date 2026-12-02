@@ -330,6 +330,7 @@ static void prv_window_unload(Window *window) {
     if (s_open[i] == lw) s_open[i] = NULL;
   }
   prv_wave_stop(lw);
+  if (lw->actions.closed) lw->actions.closed();
   menu_layer_destroy(lw->menu);
   free(lw->rows);
   free(lw->text_widths);
@@ -347,7 +348,9 @@ void list_window_push(ListRow *rows, int num_rows, ListWindowActions actions) {
   int16_t *widths = lw ? malloc(sizeof(int16_t) * 2 * (num_rows > 0 ? num_rows : 1)) : NULL;
   if (!lw || !widths) {
     free(lw);
+    free(widths);
     free(rows);
+    if (actions.closed) actions.closed();  // the screen never opened: release now
     return;
   }
   for (int i = 0; i < 2 * num_rows; i++) widths[i] = -1;
