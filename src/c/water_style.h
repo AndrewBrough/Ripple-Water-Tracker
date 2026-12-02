@@ -18,6 +18,10 @@ typedef struct {
 
 WaterFill water_fill_for(int count, int goal);
 
+// Same, for a fractional amount given in tenths (74 = 7.4 glasses), used for
+// averages. water_fill_for(n, goal) == water_fill_for_tenths(n * 10, goal).
+WaterFill water_fill_for_tenths(int32_t tenths, int goal);
+
 // Length of `extent` that the front layer covers (rounded down).
 static inline int water_fill_length(WaterFill fill, int extent) {
   return fill.fill_den > 0 ? extent * fill.fill_num / fill.fill_den : 0;

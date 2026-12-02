@@ -22,22 +22,29 @@ A water counter built for the Pebble Round 2 (`gabbro` platform). It also builds
   | Swipe down | −1 |
   | Drag up and hold | +1 after half a second, then +1 every 100ms until you let go |
   | Drag down and hold | −1 after half a second, then −1 every 100ms until you let go |
-  | Swipe left | Open the history screen |
+  | Swipe left | Open the daily history screen |
 
   A swipe is any mostly-vertical drag of 30px or more that you then release; it doesn't have to be fast. Mostly-horizontal drags never change the count. The hold and repeat timings are `GESTURE_HOLD_MS` and `GESTURE_REPEAT_MS` in `src/c/gesture.h`. Every gesture and button goes through the same add/remove action (`prv_adjust` in `src/c/main.c`). The gesture logic is in `src/c/gesture.c`.
 - The count resets to 0 each day, including at midnight if the app is open.
 - History is stored **on the watch only**. There's no phone or cloud sync.
 
-Buttons also work, which helps in the emulator: SELECT/UP = +1, DOWN or holding SELECT for half a second = −1, holding UP for half a second = history, BACK = exit.
+Buttons also work, which helps in the emulator: SELECT/UP = +1, DOWN or holding SELECT for half a second = −1, holding UP for half a second = daily history, BACK = exit.
 
-## History screen
+## History screens
 
-Swipe left on the main screen, or hold UP, to open a list with one row per day, newest first. Each row shows the date ("Dec 2") on the left and that day's count on the right, over the same water colours as the main screen, filling left to right.
+There are two history screens side by side, to the right of the main screen:
 
-- Every calendar day from today back to the oldest record gets a row (up to a year). Days the app wasn't opened show 0.
-- Scroll by dragging up and down, or with UP/DOWN. Close with BACK or a swipe right.
-- On the round screen the selected row stays in the middle, and the text on each row is kept inside the circle.
-- The code is in `src/c/history_window.c`. The day list is built by `src/c/history.c`, which has its own tests.
+| Screen | How to open | Rows (newest first) | Value |
+|---|---|---|---|
+| Daily | Swipe left on the main screen, or hold UP | One per day, e.g. "Dec 2" | That day's count |
+| Monthly | Swipe left on the daily screen, or press SELECT | One per month, e.g. "Dec 2026" | Average per day that month, e.g. "7.4" |
+
+- Each row's background uses the main screen's water colours, filling left to right. Monthly averages fill to the exact fraction (7.4 fills 74% of the first layer).
+- Every calendar day from today back to the oldest record counts (up to a year). Days the app wasn't opened count as 0, in the daily list and in the monthly averages. The current month averages only the days so far; the oldest month starts from its first record.
+- Scroll by dragging up and down, or with UP/DOWN. Swipe right or press BACK to go back one screen.
+- On the round screen the selected row stays in the middle. Text on each row is kept inside the circle; rows too close to the rim to fit both the label and the value show no text until you scroll them nearer.
+
+Both screens are built on one shared list component, `src/c/list_window.c`, which draws the rows and handles scrolling and swipes. Change it once and both screens change. `src/c/history_window.c` only builds each screen's rows; `src/c/history.c` (with its own tests) works out the day list and monthly averages.
 
 ## Data stored per day
 
@@ -93,7 +100,7 @@ pebble install --emulator emery --logs
 
 If the emulator doesn't pass mouse clicks through as touches, use the buttons (keyboard arrow keys) to test the counter.
 
-The gesture logic and the history day list have unit tests that run on your PC without the SDK:
+The gesture logic and the history day list and monthly averages have unit tests that run on your PC without the SDK:
 
 ```bash
 gcc -Wall -Isrc/c tests/gesture_test.c src/c/gesture.c -o build/gesture_test && ./build/gesture_test
@@ -111,7 +118,7 @@ To always have history to look at, build with `WATER_DEV=1`:
 WATER_DEV=1 pebble build
 ```
 
-- This adds 60 days of made-up history before today (with a few missing days) to the history screen. Today's row stays real.
+- This adds 60 days of made-up history before today (with a few missing days) to both history screens. Today stays real.
 - The simulated days are only shown, never saved, so they can't mix with real data even on your own watch.
 - Dev builds print a warning while building and show a small "DEV" at the top of the main screen.
 - A plain `pebble build` contains none of the simulated-data code. Always do a plain build before installing for real use or publishing.

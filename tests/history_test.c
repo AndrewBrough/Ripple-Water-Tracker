@@ -65,6 +65,35 @@ int main(void) {
   n = history_build_rows(old, 1, 20261202, 10, rows, 30);
   EXPECT("old record: capped at max rows", n, 30);
 
+  // Monthly averages
+  HistoryRow month_records[] = {
+    { 20261202, 6, 10 },   // Dec: 6 + 0 (Dec 1 missing) -> 3.0
+    { 20261130, 10, 10 },  // Nov 28-30: 9 + 0 + 10 -> 19 / 3 = 6.3
+    { 20261128, 9, 10 },
+  };
+  n = history_build_rows(month_records, 3, 20261202, 10, rows, HISTORY_MAX_ROWS);
+  HistoryMonth months[16];
+  int m = history_build_months(rows, n, months, 16);
+  EXPECT("months: 2 months", m, 2);
+  EXPECT("months: newest first", months[0].month, 202612);
+  EXPECT("months: Dec counts only days up to today", months[0].days, 2);
+  EXPECT("months: Dec average 3.0", history_month_average_tenths(&months[0]), 30);
+  EXPECT("months: Nov from first record only", months[1].days, 3);
+  EXPECT("months: Nov average 6.3 (rounded)", history_month_average_tenths(&months[1]), 63);
+
+  HistoryRow one_day[] = { { 20261202, 7, 10 } };
+  n = history_build_rows(one_day, 1, 20261202, 10, rows, HISTORY_MAX_ROWS);
+  m = history_build_months(rows, n, months, 16);
+  EXPECT("months: single day gives one month", m, 1);
+  EXPECT("months: single day average 7.0", history_month_average_tenths(&months[0]), 70);
+
+  HistoryRow year_span[] = { { 20260115, 4, 10 } };
+  n = history_build_rows(year_span, 1, 20261202, 10, rows, HISTORY_MAX_ROWS);
+  m = history_build_months(rows, n, months, 16);
+  EXPECT("months: Jan 15 to Dec 2 is 12 months", m, 12);
+  EXPECT("months: oldest is Jan 2026", months[11].month, 202601);
+  EXPECT("months: max months respected", history_build_months(rows, n, months, 5), 5);
+
   printf("\n%s (%d failure%s)\n", s_failures ? "FAILED" : "ALL PASSED", s_failures,
          s_failures == 1 ? "" : "s");
   return s_failures ? 1 : 0;

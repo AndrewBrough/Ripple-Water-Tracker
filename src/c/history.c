@@ -57,3 +57,23 @@ int history_build_rows(const HistoryRow *records, int num_records, uint32_t toda
   }
   return (int)span;
 }
+
+int history_build_months(const HistoryRow *days, int num_days, HistoryMonth *months,
+                         int max_months) {
+  int n = 0;
+  for (int i = 0; i < num_days; i++) {
+    uint32_t month = days[i].date / 100;
+    if (n == 0 || months[n - 1].month != month) {
+      if (n == max_months) break;
+      months[n++] = (HistoryMonth){ .month = month, .total = 0, .days = 0, .goal = days[i].goal };
+    }
+    months[n - 1].total += days[i].count;
+    months[n - 1].days++;
+  }
+  return n;
+}
+
+int32_t history_month_average_tenths(const HistoryMonth *month) {
+  if (month->days == 0) return 0;
+  return (int32_t)((month->total * 10 + month->days / 2) / month->days);
+}

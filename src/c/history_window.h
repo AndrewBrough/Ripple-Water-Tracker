@@ -1,15 +1,15 @@
 #pragma once
 #include <pebble.h>
 
-// The history screen: one row per day, newest first, each showing the date
-// and that day's count over a left-to-right water fill.
+// The two history screens, both built on the shared list screen
+// (list_window.c), so they look and behave the same:
 //
-// Scroll with UP/DOWN or by dragging up/down; close with BACK or a swipe
-// right.
+//   Daily:   one row per day, newest first: "Dec 2" and that day's count.
+//   Monthly: one row per month, newest first: "Dec 2026" and the average
+//            glasses per day that month.
+//
+// Daily opens from the main screen (swipe left / hold UP). Monthly sits to
+// its right (swipe left / SELECT from daily). Swipe right or BACK goes back.
 
 void history_window_push(void);
-
-// The app has one touch subscription (in main.c); it forwards touches here
-// while this window is on top.
-bool history_window_is_top(void);
-void history_window_handle_touch(const TouchEvent *event);
+void history_window_push_monthly(void);

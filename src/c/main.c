@@ -3,6 +3,7 @@
 #include "gesture.h"
 #include "water_style.h"
 #include "history_window.h"
+#include "list_window.h"
 
 // --- Look and feel -----------------------------------------------------------
 #define EMPTY_COLOR GColorBlack       // 0 glasses
@@ -196,8 +197,8 @@ static void prv_gesture_swipe_sideways(int direction, void *ctx) {
 static void prv_touch_handler(const TouchEvent *event, void *ctx) {
   // One touch subscription serves the whole app: send touches to whichever
   // screen is on top.
-  if (history_window_is_top()) {
-    history_window_handle_touch(event);
+  if (list_window_is_top()) {
+    list_window_handle_touch(event);
     return;
   }
   if (window_stack_get_top_window() != s_window) return;
