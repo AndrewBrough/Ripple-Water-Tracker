@@ -2,7 +2,7 @@
 #include "water_style.h"
 #include "dev_log.h"
 
-#define ROW_HEIGHT PBL_IF_ROUND_ELSE(48, 44)
+#define ROW_HEIGHT PBL_IF_ROUND_ELSE(40, 38)
 #define TEXT_INSET 10        // gap between the screen edge and the text
 #define TEXT_BAND 26         // height of the text, for fitting it inside the circle
 #define TEXT_GAP 8           // minimum space between the label and the value
