@@ -1,15 +1,17 @@
 # Water Tracker for Pebble Round 2
 
-![Water Tracker preview at 5, 15, 25, 35, 45 and 55 glasses](public/watertracker-preview.png)
+| Pebble Round 2 (`gabbro`) | Pebble Time 2 (`emery`) |
+|---|---|
+| ![Round 2 preview at 0, 3, 7, 13, 18, 24, 31, 38 and 46](public/watertracker-preview.png) | ![Time 2 preview at 0, 3, 7, 13, 18, 24, 31, 38 and 46](public/watertracker-preview-rect.png) |
 
-A one-screen water counter for the Pebble Round 2 (`gabbro` platform).
+A one-screen water counter built for the Pebble Round 2 (`gabbro` platform). It also builds for the rectangular Pebble Time 2 (`emery`), which has a touchscreen too. The layout adapts to either screen.
 
 - Today's count as a big white bold number, with no units shown, over a screen that fills with water.
   - The screen starts black at 0. The lightest blue rises from the bottom, one tenth of the screen per glass, and fills the screen at the daily goal of 10.
   - Every further 10 glasses stacks a new, darker layer over the full one before it. The colours, lightest first, are picton blue, blue moon, blue, Duke blue and Oxford blue.
   - From 41 glasses on, Oxford blue keeps rising over Duke blue. Black is only used for the empty screen at the start.
   - All of these are exact Pebble palette colours, so nothing is dithered. The colour map is `s_layer_colors` in `src/c/main.c`.
-  - The water's surface is an animated wave made of two sine waves that drift sideways at 20 frames per second. It flattens out as a layer nears full, so 10, 20, … are completely full. The wave only moves while the backlight is on, so it follows the watch's backlight timeout setting. It pauses when the light goes off and resumes when it comes back on. The `WAVE_*` settings in `src/c/main.c` control it.
+  - The water's surface is an animated, uniform sine wave that drifts sideways at 20 frames per second. It flattens out as a layer nears full, so 10, 20, … are completely full. The wave only moves while the backlight is on, so it follows the watch's backlight timeout setting. It pauses when the light goes off and resumes when it comes back on. The `WAVE_*` settings in `src/c/main.c` control it.
 - **Tap** anywhere: +1 glass (short buzz).
 - **Tap and hold for half a second**: −1 glass (longer buzz). Keep holding to take off another glass every 200ms. It won't go below 0.
 - The count resets to 0 each day, including at midnight if the app is open.
@@ -25,7 +27,7 @@ Each day the app is used gets a 16-byte `DayRecord` (see `src/c/storage.h`), ind
 |------------|-------------------------------------------|
 | `date`     | Local date as `YYYYMMDD` (the day index)  |
 | `count`    | Glasses drunk that day                    |
-| `goal`     | Daily goal at the time (default 8)        |
+| `goal`     | Daily goal at the time (default 10)       |
 | `first_ts` | Unix time of the first glass              |
 | `last_ts`  | Unix time of the last change              |
 
@@ -61,6 +63,12 @@ pebble build
 
 ```bash
 pebble install --emulator gabbro --logs
+```
+
+For the rectangular Time 2 emulator:
+
+```bash
+pebble install --emulator emery --logs
 ```
 
 If the emulator doesn't pass mouse clicks through as touches, use the buttons (keyboard arrow keys) to test the counter.
