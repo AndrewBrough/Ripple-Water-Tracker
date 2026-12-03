@@ -1,12 +1,12 @@
 # Ripple Water Tracker
 
-| Pebble Round 2 (`gabbro`) | Pebble Time 2 (`emery`) |
-|---|---|
-| ![Round 2 main screen at 3, 13 and 31 with no unit, and at 1000, 3500 and 7500 mL](public/watertracker-preview.png) | ![Time 2 main screen at 3, 13 and 31 with no unit, and at 1000, 3500 and 7500 mL](public/watertracker-preview-rect.png) |
-| ![Round 2 daily and monthly history, with no unit and in mL](public/watertracker-history.png) | ![Time 2 daily and monthly history, with no unit and in mL](public/watertracker-history-rect.png) |
-| ![Round 2 Settings screen](public/watertracker-settings.png) | ![Time 2 Settings screen](public/watertracker-settings-rect.png) |
-
-Top: the main screen with the default (no unit) and in mL. Middle: daily and monthly history, the same two ways. Bottom: Settings with its defaults. Screenshots are from a development build (`WATER_DEV=1`), so they show the "DEV" marker and simulated history.
+| | Pebble Round 2 (`gabbro`) | Pebble Time 2 (`emery`) |
+|---|---|---|
+| Main screen | ![Round 2: main screen](screenshots/gabbro_1_main.png) | ![Time 2: main screen](screenshots/emery_1_main.png) |
+| Main screen in mL | ![Round 2: main screen in mL](screenshots/gabbro_2_main_ml.png) | ![Time 2: main screen in mL](screenshots/emery_2_main_ml.png) |
+| Daily history | ![Round 2: daily history](screenshots/gabbro_3_daily_history.png) | ![Time 2: daily history](screenshots/emery_3_daily_history.png) |
+| Monthly history | ![Round 2: monthly history](screenshots/gabbro_4_monthly_history.png) | ![Time 2: monthly history](screenshots/emery_4_monthly_history.png) |
+| Settings | ![Round 2: settings](screenshots/gabbro_5_settings.png) | ![Time 2: settings](screenshots/emery_5_settings.png) |
 
 A water counter built for the Pebble Round 2 (`gabbro` platform). It also builds for the rectangular Pebble Time 2 (`emery`), which has a touchscreen too. The layout adapts to either screen.
 
@@ -175,6 +175,16 @@ The storage test uses a stand-in `pebble.h` (`tests/fake_pebble/`) with in-memor
 ```bash
 gcc -Wall -fsanitize=address,undefined -Itests/fake_pebble -Isrc/c tests/storage_test.c src/c/storage.c -o build/storage_test && ./build/storage_test
 ```
+
+### Store screenshots
+
+`screenshots/` holds the app store screenshots, which are also the ones shown at the top of this README: five per watch, at each screen's exact size (260×260 for the Round 2, 200×228 for the Time 2), unframed, and named with the platform first as `pebble publish` expects. They're taken from a screenshot build:
+
+```bash
+WATER_DEMO=1 pebble build
+```
+
+This adds the same simulated history as a dev build, so the history screens have something to show, but without the "DEV" marker or debug logging. Like a dev build, never publish it. Take the screenshots after committing and tagging, so the version line in Settings shows the release (e.g. `-1.0`) rather than `-dirty`.
 
 ### Development build with simulated history
 

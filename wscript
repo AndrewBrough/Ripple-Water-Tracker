@@ -33,6 +33,12 @@ def configure(ctx):
 # A plain `pebble build` includes none of it. Never publish a WATER_DEV build.
 DEV_BUILD = os.environ.get('WATER_DEV') == '1'
 
+# Store screenshot builds: `WATER_DEMO=1 pebble build` defines only
+# WATER_DEV_DATA, so the history screens have data to show but there's no
+# "DEV" marker or debug logging. Use it for app store / README screenshots;
+# never publish it either.
+DEMO_BUILD = os.environ.get('WATER_DEMO') == '1' and not DEV_BUILD
+
 
 # The git commit this build was made from, shown at the bottom of the Settings
 # screen (APP_COMMIT, see src/c/app_info.h) so a bug report can be traced back
@@ -66,6 +72,9 @@ def build(ctx):
     if DEV_BUILD:
         from waflib import Logs
         Logs.warn('*** WATER_DEV=1: DEVELOPMENT BUILD with simulated history. Do not publish. ***')
+    if DEMO_BUILD:
+        from waflib import Logs
+        Logs.warn('*** WATER_DEMO=1: SCREENSHOT BUILD with simulated history. Do not publish. ***')
 
     commit = git_commit(ctx)
     build_worker = os.path.exists('worker_src')
@@ -78,6 +87,8 @@ def build(ctx):
         ctx.env.append_value('DEFINES', ['APP_COMMIT="{}"'.format(commit)])
         if DEV_BUILD:
             ctx.env.append_value('DEFINES', ['WATER_DEV', 'WATER_DEV_DATA'])
+        elif DEMO_BUILD:
+            ctx.env.append_value('DEFINES', ['WATER_DEV_DATA'])
         app_elf = '{}/pebble-app.elf'.format(ctx.env.BUILD_DIR)
         ctx.pbl_build(source=ctx.path.ant_glob('src/c/**/*.c'), target=app_elf, bin_type='app')
 
