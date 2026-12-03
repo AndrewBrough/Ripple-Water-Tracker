@@ -95,23 +95,23 @@ int main(void) {
 
   // First launch
   fake_persist_wipe();
-  storage_init();
+  storage_init(2500);
   EXPECT("first launch: 1 day stored", storage_history_len(), 1);
   EXPECT("first launch: today's date", storage_today()->date, 20251201);
-  EXPECT("first launch: count 0", storage_today()->count, 0);
+  EXPECT("first launch: amount 0", storage_today()->amount_ml, 0);
 
-  storage_add(+1); storage_add(+1); storage_add(+1); storage_add(-1);
-  EXPECT("adds and removes", storage_today()->count, 2);
-  storage_add(-1); storage_add(-1); storage_add(-1);
-  EXPECT("never below zero", storage_today()->count, 0);
-  storage_add(+1); storage_add(+1);
-  EXPECT("count back up", storage_today()->count, 2);
+  storage_add_ml(250); storage_add_ml(250); storage_add_ml(250); storage_add_ml(-250);
+  EXPECT("adds and removes", storage_today()->amount_ml, 500);
+  storage_add_ml(-250); storage_add_ml(-250); storage_add_ml(-250);
+  EXPECT("never below zero", storage_today()->amount_ml, 0);
+  storage_add_ml(250); storage_add_ml(250);
+  EXPECT("amount back up", storage_today()->amount_ml, 500);
 
   // 200 days of use: more than the 180-day ring, so it wraps
   for (int d = 1; d < 200; d++) {
     fake_now += DAY_SECONDS;
     if (!storage_check_rollover()) { s_failures++; printf("rollover missed on day %d\n", d); }
-    for (int k = 0; k < d % 13; k++) storage_add(+1);
+    for (int k = 0; k < d % 13; k++) storage_add_ml(250);
   }
   EXPECT("ring holds at most 180 days", storage_history_len(), STORAGE_HISTORY_DAYS);
   EXPECT("same day: no second rollover", storage_check_rollover(), 0);
@@ -131,10 +131,10 @@ int main(void) {
     time_t day_t = fake_now - (time_t)i * DAY_SECONDS;
     int d = 199 - i;
     if (recs[i].date != prv_date(day_t)) order_ok = 0;
-    if (recs[i].count != (uint16_t)(d % 13)) counts_ok = 0;
+    if (recs[i].amount_ml != (uint16_t)(d % 13 * 250)) counts_ok = 0;
   }
   EXPECT("read_all: newest first, one per day", order_ok, 1);
-  EXPECT("read_all: counts as written", counts_ok, 1);
+  EXPECT("read_all: amounts as written", counts_ok, 1);
   EXPECT("read_all: index 0 is today", recs[0].date, storage_today()->date);
   EXPECT("read_all: oldest kept is 179 days ago", recs[179].date,
          prv_date(fake_now - 179 * DAY_SECONDS));
@@ -143,12 +143,42 @@ int main(void) {
   EXPECT("read_all respects max", storage_read_all(recs, 14), 14);
 
   // App restart: everything comes back from storage
-  int today_count = storage_today()->count;
-  storage_init();
+  int today_count = storage_today()->amount_ml;
+  storage_init(2500);
   EXPECT("restart: same length", storage_history_len(), STORAGE_HISTORY_DAYS);
-  EXPECT("restart: today's count kept", storage_today()->count, today_count);
+  EXPECT("restart: today's count kept", storage_today()->amount_ml, today_count);
   n = storage_read_all(recs, STORAGE_HISTORY_DAYS);
-  EXPECT("restart: day 100 back still correct", recs[100].count, (199 - 100) % 13);
+  EXPECT("restart: day 100 back still correct", recs[100].amount_ml, (199 - 100) % 13 * 250);
+
+  // Goal changes apply to today and to new days
+  storage_set_goal(3000);
+  EXPECT("set goal: today", storage_today()->goal_ml, 3000);
+  fake_now += DAY_SECONDS;
+  storage_check_rollover();
+  EXPECT("set goal: new day", storage_today()->goal_ml, 3000);
+  storage_init(2000);
+  EXPECT("init with another goal updates today", storage_today()->goal_ml, 2000);
+  storage_add_ml(70000);
+  EXPECT("amount capped at 65535 mL", storage_today()->amount_ml, 65535);
+
+  // Upgrading from version 1 (glass counts) converts to mL once
+  fake_persist_wipe();
+  persist_write_int(1, 1);  // KEY_VERSION = 1
+  struct __attribute__((packed)) { uint16_t head, len; } v1_meta = { 1, 2 };
+  persist_write_data(2, &v1_meta, sizeof(v1_meta));  // KEY_META
+  DayRecord v1[15] = { 0 };
+  v1[0] = (DayRecord){ .date = prv_date(fake_now - DAY_SECONDS), .amount_ml = 7, .goal_ml = 10 };
+  v1[1] = (DayRecord){ .date = prv_date(fake_now), .amount_ml = 3, .goal_ml = 10 };
+  persist_write_data(100, v1, sizeof(v1));  // KEY_CHUNK_BASE
+  storage_init(2500);
+  EXPECT("v1 upgrade: today's glasses now mL", storage_today()->amount_ml, 750);
+  EXPECT("v1 upgrade: goal now mL", storage_today()->goal_ml, 2500);
+  n = storage_read_all(recs, STORAGE_HISTORY_DAYS);
+  EXPECT("v1 upgrade: both days kept", n, 2);
+  EXPECT("v1 upgrade: yesterday converted", recs[1].amount_ml, 1750);
+  EXPECT("v1 upgrade: yesterday's goal converted", recs[1].goal_ml, 2500);
+  storage_init(2500);
+  EXPECT("v1 upgrade: not converted twice", storage_today()->amount_ml, 750);
 
   printf("\n%s (%d failure%s)\n", s_failures ? "FAILED" : "ALL PASSED", s_failures,
          s_failures == 1 ? "" : "s");

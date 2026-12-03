@@ -4,6 +4,8 @@
 #include "storage.h"
 #include "dev_data.h"
 #include "settings_window.h"
+#include "settings.h"
+#include "units.h"
 
 #define MAX_MONTHS 13  // a year of days can touch 13 calendar months
 
@@ -57,12 +59,13 @@ static bool prv_days_acquire(void) {
 #endif
   int num_stored = storage_read_all(stored, num_real);  // the one storage read
   for (int i = 0; i < num_stored; i++) {
-    records[n++] = (HistoryRow){ .date = stored[i].date, .count = stored[i].count,
-                                 .goal = stored[i].goal };
+    records[n++] = (HistoryRow){ .date = stored[i].date, .amount = stored[i].amount_ml,
+                                 .goal = stored[i].goal_ml };
   }
   free(stored);
 
-  s_num_days = history_build_rows(records, n, today->date, today->goal, days, HISTORY_MAX_ROWS);
+  s_num_days = history_build_rows(records, n, today->date, today->goal_ml, days,
+                                  HISTORY_MAX_ROWS);
   free(records);
   s_days = days;
   s_days_users = 1;
@@ -75,6 +78,29 @@ static void prv_days_release(void) {
     s_days = NULL;
     s_num_days = 0;
   }
+}
+
+// --- Row text --------------------------------------------------------------------
+// Rows keep their amount in mL, so their text can be rewritten in place when
+// the screen comes back after Settings changed the unit or goal.
+
+static void prv_format_value(ListRow *r, int decimals) {
+  const UnitDef *unit = units_get(settings_unit());
+  units_format(unit, (uint32_t)r->amount, decimals, false, r->value, sizeof(r->value));
+  snprintf(r->unit, sizeof(r->unit), "%s", units_label_for(unit, r->value));
+}
+
+// Row 0 is today (daily) or this month (monthly): its goal follows Settings.
+static void prv_refresh_daily(ListRow *rows, int num_rows) {
+  const UnitDef *unit = units_get(settings_unit());
+  for (int i = 0; i < num_rows; i++) prv_format_value(&rows[i], unit->decimals);
+  if (num_rows > 0) rows[0].goal = storage_today()->goal_ml;
+}
+
+static void prv_refresh_monthly(ListRow *rows, int num_rows) {
+  const UnitDef *unit = units_get(settings_unit());
+  for (int i = 0; i < num_rows; i++) prv_format_value(&rows[i], unit->average_decimals);
+  if (num_rows > 0) rows[0].goal = storage_today()->goal_ml;
 }
 
 // --- Screens -------------------------------------------------------------------
@@ -92,14 +118,15 @@ void history_window_push(void) {
     ListRow *r = &rows[i];
     snprintf(r->label, sizeof(r->label), "%s %d", prv_month_name(d->date / 100 % 100),
              (int)(d->date % 100));
-    snprintf(r->value, sizeof(r->value), "%u", d->count);
-    r->tenths = (int32_t)d->count * 10;
+    r->amount = d->amount;
     r->goal = d->goal;
   }
+  prv_refresh_daily(rows, s_num_days);
 
   list_window_push(rows, s_num_days, (ListWindowActions){
     .next = history_window_push_monthly,
     .closed = prv_days_release,
+    .refresh = prv_refresh_daily,
   });
 }
 
@@ -116,18 +143,17 @@ void history_window_push_monthly(void) {
   for (int i = 0; i < num_months; i++) {
     const HistoryMonth *m = &months[i];
     ListRow *r = &rows[i];
-    int32_t avg = history_month_average_tenths(m);
+    uint32_t avg = history_month_average(m);
     snprintf(r->label, sizeof(r->label), "%s %d", prv_month_name(m->month % 100),
              (int)(m->month / 100));
-    if (avg > 99999) avg = 99999;  // keep "9999.9" within the 8-char value
-    snprintf(r->value, sizeof(r->value), "%u.%u", (unsigned)(avg / 10 % 10000),
-             (unsigned)(avg % 10));
-    r->tenths = avg;
+    r->amount = (int32_t)avg;
     r->goal = m->goal;
   }
+  prv_refresh_monthly(rows, num_months);
 
   list_window_push(rows, num_months, (ListWindowActions){
     .next = settings_window_push,
     .closed = prv_days_release,
+    .refresh = prv_refresh_monthly,
   });
 }

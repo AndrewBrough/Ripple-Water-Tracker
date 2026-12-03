@@ -44,14 +44,14 @@ int history_build_rows(const HistoryRow *records, int num_records, uint32_t toda
   for (int32_t i = 0; i < span; i++) {
     rows[i] = (HistoryRow){
       .date = history_days_to_date(today_days - i),
-      .count = 0,
+      .amount = 0,
       .goal = default_goal,
     };
   }
   for (int i = 0; i < num_records; i++) {
     int32_t back = today_days - history_date_to_days(records[i].date);
     if (back >= 0 && back < span) {
-      rows[back].count = records[i].count;
+      rows[back].amount = records[i].amount;
       if (records[i].goal) rows[back].goal = records[i].goal;
     }
   }
@@ -67,13 +67,13 @@ int history_build_months(const HistoryRow *days, int num_days, HistoryMonth *mon
       if (n == max_months) break;
       months[n++] = (HistoryMonth){ .month = month, .total = 0, .days = 0, .goal = days[i].goal };
     }
-    months[n - 1].total += days[i].count;
+    months[n - 1].total += days[i].amount;
     months[n - 1].days++;
   }
   return n;
 }
 
-int32_t history_month_average_tenths(const HistoryMonth *month) {
+uint32_t history_month_average(const HistoryMonth *month) {
   if (month->days == 0) return 0;
-  return (int32_t)((month->total * 10 + month->days / 2) / month->days);
+  return (month->total + month->days / 2) / month->days;
 }

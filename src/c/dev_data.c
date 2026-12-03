@@ -20,11 +20,12 @@ int dev_data_fill(HistoryRow *out, int max, uint32_t today) {
     uint32_t h = prv_hash((uint32_t)day);
     if (h % 9 == 0) continue;  // ~1 in 9 days: app not opened (shows as 0)
     // Mostly 4-14, sometimes a big day, so every colour layer appears.
-    uint16_t count = (h >> 8) % 7 == 0 ? 15 + (h >> 12) % 35 : 4 + (h >> 12) % 11;
+    // In 250 mL glasses, then to mL.
+    uint16_t glasses = (h >> 8) % 7 == 0 ? 15 + (h >> 12) % 35 : 4 + (h >> 12) % 11;
     out[n++] = (HistoryRow){
       .date = history_days_to_date(day),
-      .count = count,
-      .goal = 10,
+      .amount = glasses * 250,
+      .goal = 2500,
     };
   }
   return n;

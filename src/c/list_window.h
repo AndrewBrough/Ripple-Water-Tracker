@@ -13,8 +13,9 @@
 typedef struct {
   char label[12];   // left text, e.g. "Dec 2" or "Dec 2026"
   char value[8];    // right text, e.g. "12" or "7.4"
-  int32_t tenths;   // amount for the water fill, in tenths of a glass
-  uint16_t goal;    // goal in effect, for the fill
+  char unit[8];     // unit after the value in smaller text, e.g. "oz" ("" for none)
+  int32_t amount;   // amount for the water fill (mL)
+  int32_t goal;     // goal in effect, for the fill (mL)
 } ListRow;
 
 typedef struct {
@@ -22,6 +23,9 @@ typedef struct {
   void (*next)(void);
   // Called once when the screen closes, e.g. to release shared data. Optional.
   void (*closed)(void);
+  // Called each time the screen comes back into view (e.g. after Settings),
+  // to update the rows' text in place. Optional.
+  void (*refresh)(ListRow *rows, int num_rows);
 } ListWindowActions;
 
 // Push a list screen. Takes ownership of `rows` (allocated with malloc) and

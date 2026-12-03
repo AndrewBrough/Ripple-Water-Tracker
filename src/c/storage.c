@@ -13,8 +13,10 @@
 // 256-byte chunks (the persist API's per-key limit). `head` points at today's
 // (newest) record.
 
-#define STORAGE_SCHEMA_VERSION 1
-#define DEFAULT_GOAL 10
+// Version 1 stored a glass count and a goal in glasses; version 2 stores
+// millilitres. Version 1 data is converted once, at 250 mL per glass.
+#define STORAGE_SCHEMA_VERSION 2
+#define V1_ML_PER_GLASS 250
 
 #define KEY_VERSION 1
 #define KEY_META 2
@@ -32,6 +34,7 @@ typedef struct __attribute__((packed)) {
 
 static Meta s_meta;
 static DayRecord s_today;
+static uint16_t s_goal_ml = 2500;
 
 static uint32_t prv_today_date(void) {
   time_t now = time(NULL);
@@ -80,8 +83,8 @@ static void prv_start_new_day(uint32_t date) {
   }
   s_today = (DayRecord){
     .date = date,
-    .count = 0,
-    .goal = DEFAULT_GOAL,
+    .amount_ml = 0,
+    .goal_ml = s_goal_ml,
     .first_ts = 0,
     .last_ts = 0,
   };
@@ -91,8 +94,35 @@ static void prv_start_new_day(uint32_t date) {
           (unsigned long)date, s_meta.head, s_meta.len);
 }
 
-void storage_init(void) {
+static uint16_t prv_glasses_to_ml(uint16_t glasses) {
+  uint32_t ml = (uint32_t)glasses * V1_ML_PER_GLASS;
+  return ml > UINT16_MAX ? UINT16_MAX : (uint16_t)ml;
+}
+
+// Version 1 -> 2: same layout, but count/goal were glasses. Convert every
+// stored record to mL in place, one chunk at a time.
+static void prv_migrate_v1(void) {
+  DayRecord buf[RECORDS_PER_CHUNK];
+  for (uint32_t chunk = 0; chunk < NUM_CHUNKS; chunk++) {
+    if (!persist_exists(KEY_CHUNK_BASE + chunk)) continue;
+    prv_read_chunk(chunk, buf);
+    for (unsigned i = 0; i < RECORDS_PER_CHUNK; i++) {
+      buf[i].amount_ml = prv_glasses_to_ml(buf[i].amount_ml);
+      buf[i].goal_ml = prv_glasses_to_ml(buf[i].goal_ml);
+    }
+    persist_write_data(KEY_CHUNK_BASE + chunk, buf, CHUNK_BYTES);
+  }
+  persist_write_int(KEY_VERSION, STORAGE_SCHEMA_VERSION);
+  DEV_LOG(APP_LOG_LEVEL_INFO, "Converted stored history from glasses to mL");
+}
+
+void storage_init(uint16_t goal_ml) {
+  s_goal_ml = goal_ml;
   int version = persist_exists(KEY_VERSION) ? persist_read_int(KEY_VERSION) : 0;
+  if (version == 1) {
+    prv_migrate_v1();
+    version = STORAGE_SCHEMA_VERSION;
+  }
   if (version != STORAGE_SCHEMA_VERSION) {
     // First launch (or an incompatible layout): start clean.
     s_meta = (Meta){ .head = 0, .len = 0 };
@@ -105,9 +135,15 @@ void storage_init(void) {
   if (s_meta.len > 0) {
     prv_read_record(s_meta.head, &s_today);
   }
-  if (!storage_check_rollover() && s_today.goal != DEFAULT_GOAL) {
-    // The goal was changed in code: apply it to today too.
-    s_today.goal = DEFAULT_GOAL;
+  if (!storage_check_rollover()) {
+    storage_set_goal(goal_ml);  // in case the goal changed since today began
+  }
+}
+
+void storage_set_goal(uint16_t goal_ml) {
+  s_goal_ml = goal_ml;
+  if (s_meta.len > 0 && s_today.goal_ml != goal_ml) {
+    s_today.goal_ml = goal_ml;
     prv_write_record(s_meta.head, &s_today);
   }
 }
@@ -125,15 +161,15 @@ const DayRecord *storage_today(void) {
   return &s_today;
 }
 
-void storage_add(int delta) {
-  int count = (int)s_today.count + delta;
-  if (count < 0) count = 0;
-  if (count > UINT16_MAX) count = UINT16_MAX;
-  if (count == s_today.count) return;
+void storage_add_ml(int delta_ml) {
+  int32_t ml = (int32_t)s_today.amount_ml + delta_ml;
+  if (ml < 0) ml = 0;
+  if (ml > UINT16_MAX) ml = UINT16_MAX;
+  if (ml == s_today.amount_ml) return;
 
   uint32_t now = (uint32_t)time(NULL);
-  s_today.count = (uint16_t)count;
-  if (s_today.first_ts == 0 && delta > 0) {
+  s_today.amount_ml = (uint16_t)ml;
+  if (s_today.first_ts == 0 && delta_ml > 0) {
     s_today.first_ts = now;
   }
   s_today.last_ts = now;

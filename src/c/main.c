@@ -7,6 +7,7 @@
 #include "dev_log.h"
 #include "settings.h"
 #include "settings_window.h"
+#include "units.h"
 
 // --- Look and feel -----------------------------------------------------------
 #define EMPTY_COLOR GColorBlack       // 0 glasses
@@ -16,6 +17,9 @@
 // the history screen.
 
 #define NUMBER_FONT FONT_KEY_LECO_60_BOLD_NUMBERS_AM_PM
+#define LABEL_BELOW_FONT FONT_KEY_GOTHIC_24_BOLD   // "glasses", on its own line
+#define LABEL_INLINE_FONT FONT_KEY_GOTHIC_28_BOLD  // "oz", "mL", "L", next to the number
+#define LABEL_INLINE_GAP 4                          // px between number and inline label
 
 // --- Wave on the water's surface ---------------------------------------------
 // The surface is a single, uniform sine wave. Each frame shifts it sideways
@@ -32,7 +36,20 @@
 static Window *s_window;
 static Layer *s_canvas;
 static GFont s_number_font;
-static char s_number_buf[8];
+static GFont s_label_below_font;
+static GFont s_label_inline_font;
+
+// Everything the canvas draws, worked out in prv_refresh() whenever the
+// amount, unit or goal changes, so each animation frame only draws.
+static struct {
+  char number[12];
+  const char *label;   // "" for none
+  GFont label_font;
+  GRect number_rect;
+  GRect label_rect;
+  WaterFill fill;
+  int front_h;         // height of the front water layer, px
+} s_display;
 
 // Timer driving tap-and-hold / pan-and-hold repeats (see gesture.c)
 static AppTimer *s_gesture_timer;
@@ -43,34 +60,75 @@ static AppTimer *s_wave_timer;
 
 // --- Drawing -----------------------------------------------------------------
 
-static void prv_update_text(void) {
-  snprintf(s_number_buf, sizeof(s_number_buf), "%u", storage_today()->count);
+static void prv_refresh(void) {
+  if (!s_canvas) return;
+  GRect bounds = layer_get_bounds(s_canvas);
+  const DayRecord *today = storage_today();
+  const UnitDef *unit = units_get(settings_unit());
+
+  // Water: each goal fills the screen once from the bottom (see water_style.h).
+  s_display.fill = water_fill_for(today->amount_ml, today->goal_ml);
+  s_display.front_h = today->amount_ml > 0 ? water_fill_length(s_display.fill, bounds.size.h) : 0;
+
+  // Number and unit label.
+  units_format(unit, today->amount_ml, unit->decimals, true, s_display.number,
+               sizeof(s_display.number));
+  s_display.label = units_label_for(unit, s_display.number);
+  UnitLabelPos pos = s_display.label[0] ? unit->label_pos : UnitLabelNone;
+
+  GRect measure = GRect(0, 0, bounds.size.w, bounds.size.h);
+  GSize num = graphics_text_layout_get_content_size(
+      s_display.number, s_number_font, measure, GTextOverflowModeFill, GTextAlignmentLeft);
+  GSize label = GSizeZero;
+  if (pos == UnitLabelInline) {
+    label = graphics_text_layout_get_content_size(
+        s_display.label, s_label_inline_font, measure, GTextOverflowModeFill, GTextAlignmentLeft);
+    if (num.w + LABEL_INLINE_GAP + label.w > bounds.size.w - 16) {
+      pos = UnitLabelBelow;  // too wide for one line (very large amounts)
+    }
+  }
+  if (pos == UnitLabelBelow) {
+    label = graphics_text_layout_get_content_size(
+        s_display.label, s_label_below_font, measure, GTextOverflowModeFill, GTextAlignmentCenter);
+  }
+
+  // The number sits in the middle of the screen (nudged for the font's top
+  // padding), as before units existed.
+  int16_t num_y = (bounds.size.h - num.h) / 2 - 8;
+  if (pos == UnitLabelInline) {
+    // Number and label side by side, centred together, label sitting on the
+    // number's baseline.
+    int16_t total_w = num.w + LABEL_INLINE_GAP + label.w;
+    int16_t x = (bounds.size.w - total_w) / 2;
+    s_display.number_rect = GRect(x, num_y, num.w + 2, num.h + 8);
+    s_display.label_rect = GRect(x + num.w + LABEL_INLINE_GAP, num_y + num.h - label.h + 4,
+                                 label.w + 2, label.h + 4);
+    s_display.label_font = s_label_inline_font;
+  } else {
+    if (pos == UnitLabelBelow) num_y -= label.h / 2;  // keep the pair centred
+    s_display.number_rect = GRect(0, num_y, bounds.size.w, num.h + 8);
+    s_display.label_rect = GRect(0, num_y + num.h + 6, bounds.size.w, label.h + 4);
+    s_display.label_font = s_label_below_font;
+  }
+  if (pos == UnitLabelNone) s_display.label = "";
+
   layer_mark_dirty(s_canvas);
 }
 
 static void prv_canvas_update(Layer *layer, GContext *ctx) {
   GRect bounds = layer_get_bounds(layer);
-
-  // Water level: each `goal` glasses fills the screen once from the bottom,
-  // at height = screen_height / goal * glasses-in-this-layer. Exactly 10, 20,
-  // ... shows that layer completely full rather than an empty next layer.
-  const DayRecord *today = storage_today();
-  int goal = today->goal > 0 ? today->goal : 10;
-  int count = today->count;
   int w = bounds.size.w;
   int h = bounds.size.h;
+  WaterFill fill = s_display.fill;
 
-  WaterFill fill = water_fill_for(count, goal);
-  if (count > 0) {
-    int front_h = water_fill_length(fill, h);
-
-    int surface = h - front_h;  // rest level of the water's surface
-    // Shrink the wave as the layer nears full, so 10, 20, ... is completely
+  graphics_context_set_fill_color(ctx, fill.back);
+  graphics_fill_rect(ctx, bounds, 0, GCornerNone);
+  if (s_display.front_h > 0) {
+    int surface = h - s_display.front_h;  // rest level of the water's surface
+    // Shrink the wave as the layer nears full, so a full goal is completely
     // full with no troughs of the colour behind showing at the top.
     int amp = surface < WAVE_AMP ? surface : WAVE_AMP;
 
-    graphics_context_set_fill_color(ctx, fill.back);
-    graphics_fill_rect(ctx, bounds, 0, GCornerNone);
     graphics_context_set_fill_color(ctx, fill.front);
     // One 1px-wide column of water per x, its top following the waves.
     for (int x = 0; x < w; x++) {
@@ -80,21 +138,15 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
       if (y > h) y = h;
       graphics_fill_rect(ctx, GRect(x, y, 1, h - y), 0, GCornerNone);
     }
-  } else {
-    graphics_context_set_fill_color(ctx, fill.back);
-    graphics_fill_rect(ctx, bounds, 0, GCornerNone);
   }
 
   graphics_context_set_text_color(ctx, FG_COLOR);
-
-  // Number: measure it so it sits exactly in the middle of the screen.
-  GRect measure = GRect(0, 0, bounds.size.w, bounds.size.h);
-  GSize num_size = graphics_text_layout_get_content_size(
-      s_number_buf, s_number_font, measure, GTextOverflowModeFill, GTextAlignmentCenter);
-  int16_t num_y = (bounds.size.h - num_size.h) / 2 - 8;  // nudge for font's top padding
-  graphics_draw_text(ctx, s_number_buf, s_number_font,
-                     GRect(0, num_y, bounds.size.w, num_size.h + 8),
+  graphics_draw_text(ctx, s_display.number, s_number_font, s_display.number_rect,
                      GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  if (s_display.label[0]) {
+    graphics_draw_text(ctx, s_display.label, s_display.label_font, s_display.label_rect,
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  }
 
 #ifdef WATER_DEV
   // Make development builds impossible to mistake for a release build.
@@ -158,13 +210,14 @@ static void prv_buzz(int delta, bool repeat) {
   }
 }
 
+// delta is +1 or -1 step; a step's size comes from the Units setting.
 static void prv_adjust(int delta, bool repeat) {
   storage_check_rollover();  // in case the app was left open past midnight
-  uint16_t before = storage_today()->count;
-  storage_add(delta);
-  if (storage_today()->count == before) return;  // e.g. -1 at zero: no buzz
+  uint16_t before = storage_today()->amount_ml;
+  storage_add_ml(delta * units_get(settings_unit())->step_ml);
+  if (storage_today()->amount_ml == before) return;  // e.g. -1 at zero: no buzz
 
-  prv_update_text();
+  prv_refresh();
   prv_wave_start();
   prv_buzz(delta, repeat);
 }
@@ -176,7 +229,7 @@ static void prv_adjust(int delta, bool repeat) {
 static void prv_gesture_apply(int delta, void *ctx) { prv_adjust(delta, gesture_is_repeat()); }
 
 static bool prv_gesture_can_apply(int delta, void *ctx) {
-  return delta > 0 || storage_today()->count > 0;
+  return delta > 0 || storage_today()->amount_ml > 0;
 }
 
 static void prv_gesture_timer_cb(void *ctx) {
@@ -253,7 +306,7 @@ static void prv_click_config(void *ctx) {
 
 static void prv_day_tick(struct tm *tick_time, TimeUnits changed) {
   if (storage_check_rollover()) {
-    prv_update_text();
+    prv_refresh();
   }
 }
 
@@ -264,10 +317,11 @@ static void prv_window_load(Window *window) {
   s_canvas = layer_create(layer_get_bounds(root));
   layer_set_update_proc(s_canvas, prv_canvas_update);
   layer_add_child(root, s_canvas);
-  prv_update_text();
+  prv_refresh();
 }
 
 static void prv_window_appear(Window *window) {
+  prv_refresh();  // Units or Goal may have changed in Settings
   prv_wave_start();
 }
 
@@ -278,6 +332,7 @@ static void prv_window_disappear(Window *window) {
 
 static void prv_window_unload(Window *window) {
   layer_destroy(s_canvas);
+  s_canvas = NULL;
 }
 
 #ifdef WATER_DEV
@@ -288,20 +343,22 @@ static void prv_log_history(void) {
   int n = storage_read_all(recs, 14);
   DEV_LOG(APP_LOG_LEVEL_INFO, "History: %d day(s) stored", storage_history_len());
   for (int i = 0; i < n; i++) {
-    DEV_LOG(APP_LOG_LEVEL_INFO, "  %lu: %u glasses (goal %u)",
-            (unsigned long)recs[i].date, recs[i].count, recs[i].goal);
+    DEV_LOG(APP_LOG_LEVEL_INFO, "  %lu: %u mL (goal %u mL)",
+            (unsigned long)recs[i].date, recs[i].amount_ml, recs[i].goal_ml);
   }
 }
 #endif
 
 static void prv_init(void) {
-  storage_init();
   settings_init();
+  storage_init(settings_goal_ml());
 #ifdef WATER_DEV
   prv_log_history();
 #endif
 
   s_number_font = fonts_get_system_font(NUMBER_FONT);
+  s_label_below_font = fonts_get_system_font(LABEL_BELOW_FONT);
+  s_label_inline_font = fonts_get_system_font(LABEL_INLINE_FONT);
 
   s_window = window_create();
   window_set_background_color(s_window, EMPTY_COLOR);

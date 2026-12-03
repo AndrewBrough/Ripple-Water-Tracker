@@ -6,8 +6,8 @@
 // on a PC (see tests/history_test.c).
 
 typedef struct {
-  uint32_t date;   // YYYYMMDD
-  uint16_t count;
+  uint32_t date;    // YYYYMMDD
+  uint16_t amount;  // the app uses mL; this code doesn't care about units
   uint16_t goal;
 } HistoryRow;
 
@@ -20,7 +20,7 @@ uint32_t history_days_to_date(int32_t days);
 
 // Turn stored records into one row per calendar day, newest first: today at
 // index 0, then every day back to the oldest record. Days with no record (the
-// app wasn't opened) get count 0 and `default_goal`. Records dated after
+// app wasn't opened) get amount 0 and `default_goal`. Records dated after
 // `today` are ignored. `records` may be in any order. Returns the row count,
 // at most `max_rows`.
 int history_build_rows(const HistoryRow *records, int num_records, uint32_t today,
@@ -29,7 +29,7 @@ int history_build_rows(const HistoryRow *records, int num_records, uint32_t toda
 // One month's summary for the monthly history screen.
 typedef struct {
   uint32_t month;      // YYYYMM
-  uint32_t total;      // glasses across the month's days
+  uint32_t total;      // sum of the month's day amounts
   uint16_t days;       // days counted (only days inside the history span)
   uint16_t goal;       // goal of the month's most recent day
 } HistoryMonth;
@@ -42,5 +42,5 @@ typedef struct {
 int history_build_months(const HistoryRow *days, int num_days, HistoryMonth *months,
                          int max_months);
 
-// Average glasses per day in tenths (74 = 7.4), rounded to nearest.
-int32_t history_month_average_tenths(const HistoryMonth *month);
+// Average amount per day, rounded to nearest.
+uint32_t history_month_average(const HistoryMonth *month);

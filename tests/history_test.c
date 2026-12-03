@@ -30,12 +30,12 @@ int main(void) {
   HistoryRow one[] = { { 20261202, 4, 10 } };
   int n = history_build_rows(one, 1, 20261202, 10, rows, HISTORY_MAX_ROWS);
   EXPECT("only today: 1 row", n, 1);
-  EXPECT("only today: count", rows[0].count, 4);
+  EXPECT("only today: count", rows[0].amount, 4);
 
   // No records at all still shows today
   n = history_build_rows(NULL, 0, 20261202, 10, rows, HISTORY_MAX_ROWS);
   EXPECT("no records: today row", n, 1);
-  EXPECT("no records: today is 0", rows[0].count, 0);
+  EXPECT("no records: today is 0", rows[0].amount, 0);
 
   // Gaps get filled with zero rows, newest first, across a month boundary
   HistoryRow gaps[] = {
@@ -46,19 +46,19 @@ int main(void) {
   n = history_build_rows(gaps, 3, 20261202, 10, rows, HISTORY_MAX_ROWS);
   EXPECT("gaps: 5 days from 11-28 to 12-02", n, 5);
   EXPECT("gaps: row 0 is today", rows[0].date, 20261202);
-  EXPECT("gaps: row 0 count", rows[0].count, 3);
+  EXPECT("gaps: row 0 count", rows[0].amount, 3);
   EXPECT("gaps: row 1 is 12-01", rows[1].date, 20261201);
-  EXPECT("gaps: row 1 missing day is 0", rows[1].count, 0);
+  EXPECT("gaps: row 1 missing day is 0", rows[1].amount, 0);
   EXPECT("gaps: row 2 is 11-30", rows[2].date, 20261130);
-  EXPECT("gaps: row 2 count", rows[2].count, 7);
+  EXPECT("gaps: row 2 count", rows[2].amount, 7);
   EXPECT("gaps: row 4 is 11-28", rows[4].date, 20261128);
-  EXPECT("gaps: row 4 count", rows[4].count, 12);
+  EXPECT("gaps: row 4 count", rows[4].amount, 12);
 
   // Records from the future (clock changed) are ignored
   HistoryRow future[] = { { 20261210, 9, 10 }, { 20261201, 2, 10 } };
   n = history_build_rows(future, 2, 20261202, 10, rows, HISTORY_MAX_ROWS);
   EXPECT("future record ignored: 2 rows", n, 2);
-  EXPECT("future record ignored: today is 0", rows[0].count, 0);
+  EXPECT("future record ignored: today is 0", rows[0].amount, 0);
 
   // Very old records are capped
   HistoryRow old[] = { { 20240101, 5, 10 } };
@@ -77,15 +77,15 @@ int main(void) {
   EXPECT("months: 2 months", m, 2);
   EXPECT("months: newest first", months[0].month, 202612);
   EXPECT("months: Dec counts only days up to today", months[0].days, 2);
-  EXPECT("months: Dec average 3.0", history_month_average_tenths(&months[0]), 30);
+  EXPECT("months: Dec average 3", history_month_average(&months[0]), 3);
   EXPECT("months: Nov from first record only", months[1].days, 3);
-  EXPECT("months: Nov average 6.3 (rounded)", history_month_average_tenths(&months[1]), 63);
+  EXPECT("months: Nov average 6.3 rounds to 6", history_month_average(&months[1]), 6);
 
   HistoryRow one_day[] = { { 20261202, 7, 10 } };
   n = history_build_rows(one_day, 1, 20261202, 10, rows, HISTORY_MAX_ROWS);
   m = history_build_months(rows, n, months, 16);
   EXPECT("months: single day gives one month", m, 1);
-  EXPECT("months: single day average 7.0", history_month_average_tenths(&months[0]), 70);
+  EXPECT("months: single day average 7", history_month_average(&months[0]), 7);
 
   HistoryRow year_span[] = { { 20260115, 4, 10 } };
   n = history_build_rows(year_span, 1, 20261202, 10, rows, HISTORY_MAX_ROWS);

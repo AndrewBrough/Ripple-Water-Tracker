@@ -1,4 +1,5 @@
 #include "list_window.h"
+#include "menu_drag.h"
 #include "water_style.h"
 #include "dev_log.h"
 
@@ -6,8 +7,8 @@
 #define TEXT_INSET 10        // gap between the screen edge and the text
 #define TEXT_BAND 26         // height of the text, for fitting it inside the circle
 #define TEXT_GAP 8           // minimum space between the label and the value
-#define SCROLL_START_PX 10   // vertical movement before a drag starts scrolling
-#define SIDE_SWIPE_PX 40     // sideways swipe at least this far to navigate
+#define UNIT_GAP 3           // space between the value and its unit
+#define WIDTHS_PER_ROW 3     // label, value, unit
 #define MAX_OPEN 4           // list screens that can be stacked at once
 
 // --- Wave on the right edge of each row's water ------------------------------
@@ -22,18 +23,15 @@
 #define WAVE_SCROLL_PAUSE 3               // frames to hold still after a scroll
 #define WAVE_TABLE_H 260                  // tallest screen (Round 2)
 
-typedef enum { TouchNone, TouchScroll, TouchSideways } TouchMode;
-
 typedef struct {
   Window *window;
   MenuLayer *menu;
   ListRow *rows;
   int num_rows;
-  int16_t *text_widths;  // per row: label width, value width (-1 = not measured yet)
+  int16_t *text_widths;  // per row: label, value and unit widths (-1 = not measured yet)
   ListWindowActions actions;
-  TouchMode touch_mode;
-  GPoint touch_start;
-  int touch_start_row;
+  MenuDrag drag;  // touch scrolling and swipes (menu_drag.c)
+  bool appeared;  // shown at least once (the first appear needs no refresh)
   AppTimer *wave_timer;
   int32_t wave_phase;
   int wave_pause;        // frames left to hold the wave still after scrolling
@@ -42,6 +40,7 @@ typedef struct {
 static ListWindow *s_open[MAX_OPEN];
 static GFont s_label_font;
 static GFont s_value_font;
+static GFont s_unit_font;
 // Wave offset (-WAVE_AMP..WAVE_AMP) for each screen row, for the current frame.
 // Shared by every row, so the sine maths is done once per frame.
 static int8_t s_wave[WAVE_TABLE_H];
@@ -58,7 +57,9 @@ static uint32_t prv_now_ms(void) {
 }
 #endif
 
-static int prv_abs(int v) { return v < 0 ? -v : v; }
+#ifdef PBL_ROUND
+static int prv_abs(int v) { return v < 0 ? -v : v; }  // only the round text inset needs it
+#endif
 static int prv_min(int a, int b) { return a < b ? a : b; }
 
 static ListWindow *prv_find(Window *window) {
@@ -82,7 +83,7 @@ static void prv_wave_frame(void *ctx) {
   lw->wave_timer = NULL;
   if (lw->wave_pause > 0) {
     lw->wave_pause--;  // scrolling: the list is redrawing anyway, hold still
-  } else if (lw->touch_mode != TouchScroll) {
+  } else if (!menu_drag_is_scrolling(&lw->drag)) {
     lw->wave_phase = (lw->wave_phase + WAVE_SPEED) % TRIG_MAX_ANGLE;
     prv_wave_compute(lw->wave_phase);
     layer_mark_dirty(menu_layer_get_layer(lw->menu));
@@ -169,10 +170,10 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *inde
   // Water, filling left to right exactly like the main screen fills upward,
   // with a wavy right edge. The wave shrinks to nothing for empty and
   // completely full rows, like the main screen at 0 and at 10, 20, ...
-  WaterFill fill = water_fill_for_tenths(row->tenths, row->goal);
+  WaterFill fill = water_fill_for(row->amount, row->goal);
   graphics_context_set_fill_color(ctx, fill.back);
   graphics_fill_rect(ctx, b, 0, GCornerNone);
-  int fill_w = row->tenths > 0 ? water_fill_length(fill, w) : 0;
+  int fill_w = row->amount > 0 ? water_fill_length(fill, w) : 0;
   if (fill_w > 0) {
     graphics_context_set_fill_color(ctx, fill.front);
     int amp = prv_min(WAVE_AMP, prv_min(fill_w, w - fill_w));
@@ -203,23 +204,35 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *inde
   int text_w = w - 2 * inset;
 
   // Text widths never change, so measure each row once and remember it.
-  int16_t *widths = &lw->text_widths[index->row * 2];
+  int16_t *widths = &lw->text_widths[index->row * WIDTHS_PER_ROW];
   if (widths[0] < 0) {
     GRect measure = GRect(0, 0, w, 30);
     widths[0] = graphics_text_layout_get_content_size(
         row->label, s_label_font, measure, GTextOverflowModeFill, GTextAlignmentLeft).w;
     widths[1] = graphics_text_layout_get_content_size(
         row->value, s_value_font, measure, GTextOverflowModeFill, GTextAlignmentLeft).w;
+    widths[2] = row->unit[0] ? graphics_text_layout_get_content_size(
+        row->unit, s_unit_font, measure, GTextOverflowModeFill, GTextAlignmentLeft).w + UNIT_GAP : 0;
   }
   // Near the round rim the row gets too narrow for both texts; rather than
   // let them overlap, leave that row's text off until it scrolls nearer.
-  if (widths[0] + TEXT_GAP + widths[1] <= text_w) {
+  // If the unit doesn't fit too (e.g. "glasses" on a long month name),
+  // show the value without it rather than hiding the whole row's text.
+  int unit_w = widths[0] + TEXT_GAP + widths[1] + widths[2] <= text_w ? widths[2] : 0;
+  if (widths[0] + TEXT_GAP + widths[1] + unit_w <= text_w) {
     graphics_draw_text(ctx, row->label, s_label_font,
                        GRect(inset, (b.size.h - 24) / 2 - 6, text_w, 30),
                        GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    // Value right-aligned, with its unit (if any) after it in smaller text,
+    // sitting on the value's baseline like the main screen.
     graphics_draw_text(ctx, row->value, s_value_font,
-                       GRect(inset, (b.size.h - 26) / 2 - 1, text_w, 30),
+                       GRect(inset, (b.size.h - 26) / 2 - 1, text_w - unit_w, 30),
                        GTextOverflowModeFill, GTextAlignmentRight, NULL);
+    if (unit_w > 0) {
+      graphics_draw_text(ctx, row->unit, s_unit_font,
+                         GRect(inset, (b.size.h - 18) / 2 + 1, text_w, 24),
+                         GTextOverflowModeFill, GTextAlignmentRight, NULL);
+    }
   }
 #ifdef WATER_DEV
   s_prof_ms += prv_now_ms() - prof_start;
@@ -238,15 +251,6 @@ static void prv_selection_changed(MenuLayer *menu, MenuIndex new_index, MenuInde
 
 // --- Touch -------------------------------------------------------------------
 
-static void prv_select_row(ListWindow *lw, int row) {
-  if (row > lw->num_rows - 1) row = lw->num_rows - 1;
-  if (row < 0) row = 0;
-  if (lw->num_rows == 0) return;
-  if (menu_layer_get_selected_index(lw->menu).row != row) {
-    menu_layer_set_selected_index(lw->menu, MenuIndex(0, row), MenuRowAlignCenter, false);
-  }
-}
-
 bool list_window_is_top(void) {
   return prv_find(window_stack_get_top_window()) != NULL;
 }
@@ -254,38 +258,15 @@ bool list_window_is_top(void) {
 void list_window_handle_touch(const TouchEvent *event) {
   ListWindow *lw = prv_find(window_stack_get_top_window());
   if (!lw || !lw->menu) return;
-  int dx = event->x - lw->touch_start.x;
-  int dy = event->y - lw->touch_start.y;
-  switch (event->type) {
-    case TouchEvent_Touchdown:
-      lw->touch_start = GPoint(event->x, event->y);
-      lw->touch_start_row = menu_layer_get_selected_index(lw->menu).row;
-      lw->touch_mode = TouchNone;
+  // Shared with Settings (menu_drag.c). The wave holds still while dragging.
+  switch (menu_drag_handle(&lw->drag, event)) {
+    case MenuDragSwipeRight:
+      window_stack_pop(true);  // back
       break;
-
-    case TouchEvent_PositionUpdate:
-      if (lw->touch_mode == TouchNone) {
-        if (prv_abs(dy) >= SCROLL_START_PX && prv_abs(dy) >= prv_abs(dx)) {
-          lw->touch_mode = TouchScroll;  // the wave holds still until lift-off
-        } else if (prv_abs(dx) >= SCROLL_START_PX) {
-          lw->touch_mode = TouchSideways;
-        }
-      }
-      if (lw->touch_mode == TouchScroll) {
-        // The list follows the finger: drag up to move further down the list.
-        prv_select_row(lw, lw->touch_start_row - dy / ROW_HEIGHT);
-      }
+    case MenuDragSwipeLeft:
+      if (lw->actions.next) lw->actions.next();  // next screen
       break;
-
-    case TouchEvent_Liftoff:
-      if (lw->touch_mode == TouchSideways) {
-        if (dx >= SIDE_SWIPE_PX) {
-          window_stack_pop(true);  // swipe right: back
-        } else if (dx <= -SIDE_SWIPE_PX && lw->actions.next) {
-          lw->actions.next();      // swipe left: next screen
-        }
-      }
-      lw->touch_mode = TouchNone;
+    default:
       break;
   }
 }
@@ -297,9 +278,11 @@ static void prv_window_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   s_label_font = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
   s_value_font = fonts_get_system_font(FONT_KEY_LECO_26_BOLD_NUMBERS_AM_PM);
+  s_unit_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   prv_wave_compute(lw->wave_phase);
 
   lw->menu = menu_layer_create(layer_get_bounds(root));
+  menu_drag_init(&lw->drag, lw->menu, ROW_HEIGHT, lw->num_rows);
   menu_layer_set_callbacks(lw->menu, lw, (MenuLayerCallbacks){
     .get_num_rows = prv_num_rows,
     .get_cell_height = prv_cell_height,
@@ -316,6 +299,14 @@ static void prv_window_load(Window *window) {
 
 static void prv_window_appear(Window *window) {
   ListWindow *lw = window_get_user_data(window);
+  if (lw->actions.refresh && lw->appeared) {
+    // Back from another screen (e.g. Settings changed the unit): let the
+    // owner rewrite the rows, then re-measure their text.
+    lw->actions.refresh(lw->rows, lw->num_rows);
+    for (int i = 0; i < WIDTHS_PER_ROW * lw->num_rows; i++) lw->text_widths[i] = -1;
+    menu_layer_reload_data(lw->menu);
+  }
+  lw->appeared = true;
   prv_wave_compute(lw->wave_phase);  // another list may have changed the table
   prv_wave_start(lw);
 }
@@ -345,7 +336,7 @@ void list_window_push(ListRow *rows, int num_rows, ListWindowActions actions) {
   }
   if (!rows) num_rows = 0;
   ListWindow *lw = slot >= 0 ? calloc(1, sizeof(ListWindow)) : NULL;
-  int16_t *widths = lw ? malloc(sizeof(int16_t) * 2 * (num_rows > 0 ? num_rows : 1)) : NULL;
+  int16_t *widths = lw ? malloc(sizeof(int16_t) * WIDTHS_PER_ROW * (num_rows > 0 ? num_rows : 1)) : NULL;
   if (!lw || !widths) {
     free(lw);
     free(widths);
@@ -353,7 +344,7 @@ void list_window_push(ListRow *rows, int num_rows, ListWindowActions actions) {
     if (actions.closed) actions.closed();  // the screen never opened: release now
     return;
   }
-  for (int i = 0; i < 2 * num_rows; i++) widths[i] = -1;
+  for (int i = 0; i < WIDTHS_PER_ROW * num_rows; i++) widths[i] = -1;
 
   lw->rows = rows;
   lw->num_rows = num_rows;
