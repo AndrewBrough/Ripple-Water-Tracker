@@ -38,3 +38,7 @@ GoalSize settings_goal(void);
 void settings_cycle_goal(void);
 const char *settings_goal_name(GoalSize goal);
 uint16_t settings_goal_ml(void);
+// The goal's size and amount in the current unit, e.g. "Medium 2.5L",
+// "Large 101oz", "Small 8 glasses", or "Medium 10" with no unit. Shown in
+// Settings and under the history titles. Writes into `buf`, returns it.
+const char *settings_goal_text(char *buf, size_t size);

@@ -9,6 +9,14 @@
 #define TEXT_GAP 8           // minimum space between the label and the value
 #define UNIT_GAP 3           // space between the value and its unit
 #define WIDTHS_PER_ROW 3     // label, value, unit
+// Title block at the top of the list (scrolls with it): the title in the
+// Settings title style, and a subtitle under it in the Settings value style.
+#define HEADER_HEIGHT 64
+#define TITLE_Y 4
+#define SUBTITLE_Y 36
+#define SUBTITLE_COLOR GColorPictonBlue
+#define SUBTITLE_LEAD "Goal"   // white, before the blue subtitle
+#define SUBTITLE_GAP 5
 #define MAX_OPEN 4           // list screens that can be stacked at once
 
 // --- Wave on the right edge of each row's water ------------------------------
@@ -30,6 +38,9 @@ typedef struct {
   int num_rows;
   int16_t *text_widths;  // per row: label, value and unit widths (-1 = not measured yet)
   ListWindowActions actions;
+  const char *title;
+  char subtitle[32];
+  int16_t lead_w, subtitle_w;  // measured with the subtitle, for centring both
   MenuDrag drag;  // touch scrolling and swipes (menu_drag.c)
   bool appeared;  // shown at least once (the first appear needs no refresh)
   AppTimer *wave_timer;
@@ -41,6 +52,8 @@ static ListWindow *s_open[MAX_OPEN];
 static GFont s_label_font;
 static GFont s_value_font;
 static GFont s_unit_font;
+static GFont s_title_font;
+static GFont s_subtitle_font;
 // Wave offset (-WAVE_AMP..WAVE_AMP) for each screen row, for the current frame.
 // Shared by every row, so the sine maths is done once per frame.
 static int8_t s_wave[WAVE_TABLE_H];
@@ -271,7 +284,45 @@ void list_window_handle_touch(const TouchEvent *event) {
   }
 }
 
-// --- Window ------------------------------------------------------------------
+// --- Title ---------------------------------------------------------------------
+
+// Worked out when the screen opens and when it comes back, not every frame.
+static void prv_update_subtitle(ListWindow *lw) {
+  lw->subtitle[0] = '\0';
+  if (lw->actions.subtitle) lw->actions.subtitle(lw->subtitle, sizeof(lw->subtitle));
+  GRect measure = GRect(0, 0, 400, 30);
+  lw->lead_w = graphics_text_layout_get_content_size(
+      SUBTITLE_LEAD, s_subtitle_font, measure, GTextOverflowModeFill, GTextAlignmentLeft).w;
+  lw->subtitle_w = graphics_text_layout_get_content_size(
+      lw->subtitle, s_subtitle_font, measure, GTextOverflowModeFill, GTextAlignmentLeft).w;
+}
+
+static int16_t prv_header_height(MenuLayer *menu, uint16_t section, void *ctx) {
+  return HEADER_HEIGHT;
+}
+
+static void prv_draw_header(GContext *ctx, const Layer *cell_layer, uint16_t section, void *data) {
+  ListWindow *lw = data;
+  GRect b = layer_get_bounds(cell_layer);
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_draw_text(ctx, lw->title ? lw->title : "", s_title_font,
+                     GRect(0, TITLE_Y, b.size.w, 30), GTextOverflowModeFill,
+                     GTextAlignmentCenter, NULL);
+  if (!lw->subtitle[0]) return;
+  // "Goal" in white then the subtitle in blue, centred together.
+  int x = (b.size.w - (lw->lead_w + SUBTITLE_GAP + lw->subtitle_w)) / 2;
+  graphics_draw_text(ctx, SUBTITLE_LEAD, s_subtitle_font,
+                     GRect(x, SUBTITLE_Y, lw->lead_w + 4, 24), GTextOverflowModeFill,
+                     GTextAlignmentLeft, NULL);
+  graphics_context_set_text_color(ctx, SUBTITLE_COLOR);
+  graphics_draw_text(ctx, lw->subtitle, s_subtitle_font,
+                     GRect(x + lw->lead_w + SUBTITLE_GAP, SUBTITLE_Y, lw->subtitle_w + 4, 24),
+                     GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+}
+
+// --- Window ---------------------------------------------------------------------
 
 static void prv_window_load(Window *window) {
   ListWindow *lw = window_get_user_data(window);
@@ -279,6 +330,9 @@ static void prv_window_load(Window *window) {
   s_label_font = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
   s_value_font = fonts_get_system_font(FONT_KEY_LECO_26_BOLD_NUMBERS_AM_PM);
   s_unit_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  s_title_font = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
+  s_subtitle_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  prv_update_subtitle(lw);
   prv_wave_compute(lw->wave_phase);
 
   lw->menu = menu_layer_create(layer_get_bounds(root));
@@ -286,6 +340,8 @@ static void prv_window_load(Window *window) {
   menu_layer_set_callbacks(lw->menu, lw, (MenuLayerCallbacks){
     .get_num_rows = prv_num_rows,
     .get_cell_height = prv_cell_height,
+    .get_header_height = prv_header_height,
+    .draw_header = prv_draw_header,
     .draw_row = prv_draw_row,
     .select_click = prv_select_click,
     .selection_changed = prv_selection_changed,
@@ -303,6 +359,7 @@ static void prv_window_appear(Window *window) {
     // Back from another screen (e.g. Settings changed the unit): let the
     // owner rewrite the rows, then re-measure their text.
     lw->actions.refresh(lw->rows, lw->num_rows);
+    prv_update_subtitle(lw);
     for (int i = 0; i < WIDTHS_PER_ROW * lw->num_rows; i++) lw->text_widths[i] = -1;
     menu_layer_reload_data(lw->menu);
   }
@@ -329,7 +386,7 @@ static void prv_window_unload(Window *window) {
   free(lw);
 }
 
-void list_window_push(ListRow *rows, int num_rows, ListWindowActions actions) {
+void list_window_push(const char *title, ListRow *rows, int num_rows, ListWindowActions actions) {
   int slot = -1;
   for (int i = 0; i < MAX_OPEN; i++) {
     if (!s_open[i]) { slot = i; break; }
@@ -350,6 +407,7 @@ void list_window_push(ListRow *rows, int num_rows, ListWindowActions actions) {
   lw->num_rows = num_rows;
   lw->text_widths = widths;
   lw->actions = actions;
+  lw->title = title;
   lw->window = window_create();
   s_open[slot] = lw;
 

@@ -103,6 +103,11 @@ static void prv_refresh_monthly(ListRow *rows, int num_rows) {
   if (num_rows > 0) rows[0].goal = storage_today()->goal_ml;
 }
 
+// Under each title: the daily goal, as Settings shows it ("Medium 2.5L").
+static void prv_goal_subtitle(char *buf, size_t size) {
+  settings_goal_text(buf, size);
+}
+
 // --- Screens -------------------------------------------------------------------
 
 void history_window_push(void) {
@@ -123,10 +128,11 @@ void history_window_push(void) {
   }
   prv_refresh_daily(rows, s_num_days);
 
-  list_window_push(rows, s_num_days, (ListWindowActions){
+  list_window_push("Daily History", rows, s_num_days, (ListWindowActions){
     .next = history_window_push_monthly,
     .closed = prv_days_release,
     .refresh = prv_refresh_daily,
+    .subtitle = prv_goal_subtitle,
   });
 }
 
@@ -151,9 +157,10 @@ void history_window_push_monthly(void) {
   }
   prv_refresh_monthly(rows, num_months);
 
-  list_window_push(rows, num_months, (ListWindowActions){
+  list_window_push("Monthly History", rows, num_months, (ListWindowActions){
     .next = settings_window_push,
     .closed = prv_days_release,
     .refresh = prv_refresh_monthly,
+    .subtitle = prv_goal_subtitle,
   });
 }

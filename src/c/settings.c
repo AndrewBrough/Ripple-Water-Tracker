@@ -75,3 +75,13 @@ const char *settings_goal_name(GoalSize goal) {
 uint16_t settings_goal_ml(void) {
   return GOALS[s_goal].ml;
 }
+
+const char *settings_goal_text(char *buf, size_t size) {
+  const UnitDef *unit = units_get(s_unit);
+  char amount[12];
+  units_format(unit, settings_goal_ml(), unit->decimals, true, amount, sizeof(amount));
+  const char *label = units_label_for(unit, amount);
+  const char *sep = unit->label_pos == UnitLabelBelow ? " " : "";  // "8 glasses", "2.5L"
+  snprintf(buf, size, "%s %s%s%s", GOALS[s_goal].name, amount, sep, label);
+  return buf;
+}

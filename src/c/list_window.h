@@ -26,11 +26,16 @@ typedef struct {
   // Called each time the screen comes back into view (e.g. after Settings),
   // to update the rows' text in place. Optional.
   void (*refresh)(ListRow *rows, int num_rows);
+  // Text for the line under the title, written into `buf`. Asked for when
+  // the screen opens and each time it comes back into view. Optional.
+  void (*subtitle)(char *buf, size_t size);
 } ListWindowActions;
 
-// Push a list screen. Takes ownership of `rows` (allocated with malloc) and
-// frees it when the screen closes. Several list screens can be stacked.
-void list_window_push(ListRow *rows, int num_rows, ListWindowActions actions);
+// Push a list screen with `title` at the top (same style as the Settings
+// title; `title` must stay valid, e.g. a string literal). Takes ownership of
+// `rows` (allocated with malloc) and frees it when the screen closes. Several
+// list screens can be stacked.
+void list_window_push(const char *title, ListRow *rows, int num_rows, ListWindowActions actions);
 
 // The app has one touch subscription (in main.c); it forwards touches here
 // while a list screen is on top.

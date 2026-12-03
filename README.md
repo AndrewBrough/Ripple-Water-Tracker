@@ -2,8 +2,11 @@
 
 | Pebble Round 2 (`gabbro`) | Pebble Time 2 (`emery`) |
 |---|---|
-| ![Round 2 preview at 0, 3, 7, 13, 18, 24, 31, 38 and 46](public/watertracker-preview.png) | ![Time 2 preview at 0, 3, 7, 13, 18, 24, 31, 38 and 46](public/watertracker-preview-rect.png) |
-| ![Round 2 daily and monthly history screens](public/watertracker-history.png) | ![Time 2 daily and monthly history screens](public/watertracker-history-rect.png) |
+| ![Round 2 main screen at 3, 13 and 31 with no unit, and at 1000, 3500 and 7500 mL](public/watertracker-preview.png) | ![Time 2 main screen at 3, 13 and 31 with no unit, and at 1000, 3500 and 7500 mL](public/watertracker-preview-rect.png) |
+| ![Round 2 daily and monthly history, with no unit and in mL](public/watertracker-history.png) | ![Time 2 daily and monthly history, with no unit and in mL](public/watertracker-history-rect.png) |
+| ![Round 2 Settings screen](public/watertracker-settings.png) | ![Time 2 Settings screen](public/watertracker-settings-rect.png) |
+
+Top: the main screen with the default (no unit) and in mL. Middle: daily and monthly history, the same two ways. Bottom: Settings with its defaults. Screenshots are from a development build (`WATER_DEV=1`), so they show the "DEV" marker and simulated history.
 
 A water counter built for the Pebble Round 2 (`gabbro` platform). It also builds for the rectangular Pebble Time 2 (`emery`), which has a touchscreen too. The layout adapts to either screen.
 
@@ -40,6 +43,7 @@ There are two history screens side by side, to the right of the main screen:
 | Daily | Swipe left on the main screen, or hold UP | One per day, e.g. "Dec 2" | That day's amount, in the chosen unit |
 | Monthly | Swipe left on the daily screen, or press SELECT | One per month, e.g. "Dec 2026" | Average per day that month, in the chosen unit, e.g. "7.4" |
 
+- Each screen has a title at the top, "Daily History" or "Monthly History", in the same style as the Settings title. Under it is "Goal" in white, then the daily goal in blue exactly as Settings shows it, e.g. "Goal Medium 2.5L" (`settings_goal_text` in `src/c/settings.c`). The title scrolls with the list and updates when you come back from Settings.
 - Each row's background uses the main screen's water colours, filling left to right. Monthly averages fill to the exact fraction of that month's goal.
 - The water's right edge on each row is a small moving wave. It's one wave running down the whole screen, so the edges of neighbouring rows line up. Empty and completely full rows stay flat.
 - To keep it cheap, the wave animates at 10 frames per second, only while the backlight is on, and holds still while you scroll. Each row's text width is measured once and remembered. The `WAVE_*` settings at the top of `src/c/list_window.c` control it.
