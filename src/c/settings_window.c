@@ -31,8 +31,18 @@ static const char *prv_unit_value(void) {
   return units_get(settings_unit())->name;
 }
 
+// e.g. "Medium 2.5L", "Large 101oz", "Small 8 glasses", or "Medium 10" with
+// no unit: the goal's size and its amount in the current display unit.
 static const char *prv_goal_value(void) {
-  return settings_goal_name(settings_goal());
+  static char buf[32];
+  const UnitDef *unit = units_get(settings_unit());
+  char amount[12];
+  units_format(unit, settings_goal_ml(), unit->decimals, true, amount, sizeof(amount));
+  const char *label = units_label_for(unit, amount);
+  const char *sep = unit->label_pos == UnitLabelBelow ? " " : "";  // "8 glasses", "2.5L"
+  snprintf(buf, sizeof(buf), "%s %s%s%s", settings_goal_name(settings_goal()), amount, sep,
+           label);
+  return buf;
 }
 
 static const SettingRow ROWS[] = {

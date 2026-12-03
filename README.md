@@ -58,7 +58,7 @@ Swipe left on the monthly screen (or press SELECT there) to open Settings: a cen
 | Option | Values | Default |
 |---|---|---|
 | Units | None, Glasses, oz, mL, L (see [Units](#units)) | None |
-| Goal | Small (2 L), Medium (2.5 L), Large (3 L) | Medium |
+| Goal | Small (2 L), Medium (2.5 L), Large (3 L), shown with the amount in the current unit, e.g. "Medium 2.5L", "Large 101oz", "Small 8 glasses" | Medium |
 | Vibration | **Every Change**: buzz on every +1/−1, including each step of a hold<br>**Only First**: buzz on taps and swipes, but only on the first step of a hold<br>**Off**: never buzz | Every Change |
 
 The bottom of the screen shows "Ripple Water Tracker version" and the short git commit the app was built from, e.g. `83598af`, so a bug seen on a watch can be traced to the exact code (`git checkout 83598af`). `wscript` reads the commit with `git rev-parse` at build time and passes it in as `APP_COMMIT` (`src/c/app_info.h`). A build from a tagged commit adds the tag, e.g. `83598af-v1.0.0`, which marks a release build. A `-dirty` suffix means the build included uncommitted changes (it never shows a tag, even on a tagged commit), so commit before building anything you hand out; `unknown` means git wasn't available.
